@@ -84,6 +84,8 @@ Direkter End-to-End-Hardware-Vergleich zwischen einem **High-End-24-GB-Flaggschi
 
 ---
 
+**Kompatibilität mit dem Script Extender.** Dieser Port startet die native Linux-Version (`bin/bg3`). [Norbytes BG3SE v33](https://github.com/Norbyte/bg3se/releases/tag/v33) verwendet die Windows-Bibliothek `DWrite.dll`. Die [Proton-Anleitung](https://github.com/Norbyte/bg3se/releases/tag/updater-20240329) gilt für die Windows-Version des Spiels unter Proton. Dieser Port lädt die DLL nicht. Versionen von *Trials of Tav* und *Trials of Tav – Reloaded*, die BG3SE voraussetzen, werden daher nicht unterstützt.
+
 ## Installation der Spieldaten
 
 1. Signierte APK (`baldurs-gate-3-android-*.apk`) installieren.
