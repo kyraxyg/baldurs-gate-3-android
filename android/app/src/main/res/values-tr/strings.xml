@@ -136,6 +136,11 @@
     <string name="legacy_target">Hedef: %1$s</string>
     <string name="btn_import_folder">Klasörden kopyala</string>
     <string name="btn_import_pack">ZIP\'ten çıkar</string>
+    <string name="card_debug">Hata ayıklama modu</string>
+    <string name="card_debug_hint">Siyah ekran ve çökmeler için: oyunun açtığı her dosyayı, oyunun kendi çıktısını, tüm logcat\'i ve 5 saniyede bir durum satırını kaydeder. Oyunu biraz yavaşlatır, testten sonra kapatın. Ardından hata ayıklama paketini dışa aktarıp paylaşın.</string>
+    <string name="debug_mode_label">Hata ayıklama modunda çalıştır</string>
+    <string name="btn_export_bundle">Hata ayıklama paketini dışa aktar (.zip)</string>
+    <string name="bundle_exported">Hata ayıklama paketi dışa aktarıldı (%1$d KB günlük).</string>
     <string name="status_pack_unreadable">Veri paketi okunamadı.</string>
     <string name="status_pack_unreadable_err">Veri paketi okunamadı: %1$s</string>
     <string name="progress_extracting">Çıkarılıyor: %1$s … %2$.2f / %3$.2f GB</string>

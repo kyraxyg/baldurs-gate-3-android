@@ -2,6 +2,13 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.1] - 2026-12-19
+
+### Added
+- **Debug mode** (*Advanced → Debug mode*, `BG3_DEBUG=1`): records every file the game opens (path, result, errno) plus failed `stat`/`access` and `setlocale`/`newlocale` calls to `debug_files.log`, the game's own stdout/stderr to `debug_guest_output.log`, the full logcat of the game process to `debug_logcat.txt`, and a 5-second heartbeat (frames presented, stall time, surface, threads, RSS, MemAvailable) to `runtime.log`.
+- **Export debug package (.zip):** all logs, `graphicSettings.lsx`, `language.lsx`, a logcat snapshot and a listing of `bin/`, `Data/` and `Data/Localization/` with file sizes.
+- **GitHub Actions workflow** (`.github/workflows/build-apk.yml`): runs `tools/build_android.sh --lazy` and publishes the APK as a pre-release. Signed with repository secrets if present, otherwise with a CI key generated once and kept in the Actions cache, so builds update each other in place.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

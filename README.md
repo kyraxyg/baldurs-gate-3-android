@@ -97,6 +97,14 @@ Side-by-side end-to-end hardware comparison showing what to expect on a **high-e
 
 ---
 
+## Prebuilt APK from GitHub Actions
+
+Every push runs `.github/workflows/build-apk.yml` (`tools/build_android.sh --lazy`) and publishes the APK under **Releases** as a pre-release. On a fork, enable workflows once in the **Actions** tab. To sign with your own key, add the secrets `BG3_KEYSTORE_BASE64`, `BG3_KEYSTORE_PASSWORD`, `BG3_KEY_ALIAS` and `BG3_KEY_PASSWORD`; otherwise a CI key is generated on the first run and kept in the Actions cache (it is replaced if unused for 7 days).
+
+## Debugging a black screen or crash
+
+Turn on **Advanced → Debug mode**, start the game, reproduce the problem, then use **Export debug package (.zip)**. The package holds `runtime.log` (with a 5 s heartbeat), `debug_files.log` (every file the game opened or failed to open), `debug_guest_output.log` (the game's own log output), `debug_logcat.txt` and a listing of the game folder. Turn debug mode off for normal play.
+
 ## Building from Source (Dual-Mode)
 
 Requires Docker (Linux, macOS, or Windows via WSL2 / Git Bash).

@@ -59,6 +59,9 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         nativeSetEnv("BG3_VK_DRIVER", drvMode);
         nativeSetEnv("BG3_CACHE_DIR", getCacheDir().getAbsolutePath());
         nativeSetEnv("BG3_USER_DIR", Launcher.userDir(this).getAbsolutePath());
+        boolean debug = DebugBundle.isEnabled(this);
+        nativeSetEnv("BG3_DEBUG", debug ? "1" : "0");
+        if (debug) DebugBundle.startLogcatCapture(this);
         if ("custom".equals(drvMode) && drvMgr.hasInstalled()) {
             nativeSetEnv("BG3_VK_DRIVER_DIR", drvMgr.getDir());
             nativeSetEnv("BG3_VK_DRIVER_LIB", drvMgr.getLib());

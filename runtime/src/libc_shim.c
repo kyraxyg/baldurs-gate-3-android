@@ -612,6 +612,8 @@ static int32_t shim_fprintf(SeCpu *c) {
     char buf[4096];
     int n = bg3_format_impl(buf, sizeof(buf), fmt, &as);
     if (f && n > 0) fwrite(buf, 1, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1), f);
+    if ((f == stdout || f == stderr) && n > 0)
+        bg3_dbg_guest_output(f == stderr ? 2 : 1, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     return sysv_ret(c, (uint64_t)(int64_t)n);
 }
 static int32_t shim_vfprintf(SeCpu *c) {
@@ -625,6 +627,8 @@ static int32_t shim_vfprintf(SeCpu *c) {
     char buf[4096];
     int n = bg3_format_impl(buf, sizeof(buf), fmt, &as);
     if (f && n > 0) fwrite(buf, 1, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1), f);
+    if ((f == stdout || f == stderr) && n > 0)
+        bg3_dbg_guest_output(f == stderr ? 2 : 1, buf, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1));
     return sysv_ret(c, (uint64_t)(int64_t)n);
 }
 static int32_t shim_vswprintf(SeCpu *c) {
@@ -874,6 +878,7 @@ static int32_t shim_open(SeCpu *c) {
     mode_t mode = (mode_t)SYSV_ARG2(c);
     int fd = open(path, hf, mode);
     if (fd < 0) sync_errno();
+    if (bg3_dbg_enabled()) bg3_dbg_file_op((hf & (O_WRONLY | O_RDWR)) ? "open-w" : "open", path, fd, errno);
     return sysv_ret(c, (uint64_t)(int64_t)fd);
 }
 static int32_t shim_creat64(SeCpu *c) {
@@ -903,6 +908,7 @@ static int32_t shim_write(SeCpu *c) {
 #ifdef __ANDROID__
     if ((fd == 1 || fd == 2) && buf && len > 0) {
         __android_log_print(ANDROID_LOG_INFO, "BG3OUT", "%.*s", (int)(len > 512 ? 512 : len), (const char *)buf);
+        bg3_dbg_guest_output(fd, buf, len);
         return sysv_ret(c, (uint64_t)len);
     }
 #endif
@@ -950,7 +956,10 @@ static int32_t shim_ioctl(SeCpu *c) {
 static int32_t shim_isatty(SeCpu *c) { return sysv_ret(c, (uint64_t)isatty((int)SYSV_ARG0(c))); }
 static int32_t shim_access(SeCpu *c) {
     int r = access((const char *)(uintptr_t)SYSV_ARG0(c), (int)SYSV_ARG1(c));
-    if (r < 0) sync_errno();
+    if (r < 0) {
+        sync_errno();
+        if (bg3_dbg_enabled()) bg3_dbg_file_op("access", (const char *)(uintptr_t)SYSV_ARG0(c), r, errno);
+    }
     return sysv_ret(c, (uint64_t)(int64_t)r);
 }
 static int32_t shim___xstat64(SeCpu *c) {
@@ -960,7 +969,10 @@ static int32_t shim___xstat64(SeCpu *c) {
     struct stat st;
     int r = stat(path, &st);
     if (r == 0 && dst) fill_x86_stat64(dst, &st);
-    else if (r < 0) sync_errno();
+    else if (r < 0) {
+        sync_errno();
+        if (bg3_dbg_enabled()) bg3_dbg_file_op("stat", path, r, errno);
+    }
     return sysv_ret(c, (uint64_t)(int64_t)r);
 }
 static int32_t shim___lxstat64(SeCpu *c) {
@@ -1034,6 +1046,7 @@ static int32_t shim_getcwd(SeCpu *c) {
 static int32_t shim_opendir(SeCpu *c) {
     DIR *d = opendir((const char *)(uintptr_t)SYSV_ARG0(c));
     if (!d) sync_errno();
+    if (bg3_dbg_enabled()) bg3_dbg_file_op("opendir", (const char *)(uintptr_t)SYSV_ARG0(c), d ? 0 : -1, errno);
     return sysv_ret(c, (uint64_t)(uintptr_t)d);
 }
 static int32_t shim_closedir(SeCpu *c) { return sysv_ret(c, (uint64_t)(int64_t)closedir((DIR *)(uintptr_t)SYSV_ARG0(c))); }
@@ -1059,6 +1072,13 @@ static int32_t shim_fopen(SeCpu *c) {
     const char *path = (const char *)(uintptr_t)SYSV_ARG0(c);
     const char *mode = (const char *)(uintptr_t)SYSV_ARG1(c);
     FILE *f = fopen(path, mode);
+    if (bg3_dbg_enabled()) {
+        int saved = errno;
+        char op[16];
+        snprintf(op, sizeof(op), "fopen-%s", mode ? mode : "");
+        bg3_dbg_file_op(op, path, f ? 0 : -1, saved);
+        errno = saved;
+    }
     if (!f) {
         sync_errno();
         if (path && (strncmp(path, "/proc/", 6) == 0 || strncmp(path, "/sys/", 5) == 0)) {
@@ -1080,6 +1100,7 @@ static int32_t shim_fwrite(SeCpu *c) {
     if ((f == stdout || f == stderr) && ptr && sz * n > 0) {
         size_t tot = sz * n;
         __android_log_print(ANDROID_LOG_INFO, "BG3OUT", "%.*s", (int)(tot > 512 ? 512 : tot), (const char *)ptr);
+        bg3_dbg_guest_output(f == stderr ? 2 : 1, ptr, tot);
         return sysv_ret(c, (uint64_t)n);
     }
 #endif
@@ -1325,6 +1346,7 @@ static int32_t shim_syscall_fn(SeCpu *c) {
     if (nr == 2) { /* SYS_open */
         int fd = open((const char *)(uintptr_t)a0, x86_to_host_oflags((int)a1), (mode_t)a2);
         if (fd < 0) sync_errno();
+        if (bg3_dbg_enabled()) bg3_dbg_file_op("sys_open", (const char *)(uintptr_t)a0, fd, errno);
         return sysv_ret(c, (uint64_t)(int64_t)fd);
     }
     if (nr == 3) { /* SYS_close */
@@ -1520,9 +1542,18 @@ static X86GlibcLocale *get_glibc_c_locale(void) {
 static int32_t shim_setlocale(SeCpu *c) {
     const char *loc = (const char *)(uintptr_t)SYSV_ARG1(c);
     const char *r = setlocale((int)SYSV_ARG0(c), loc);
+    if (bg3_dbg_enabled() && loc) {
+        char op[24];
+        snprintf(op, sizeof(op), "setlocale%d", (int)SYSV_ARG0(c));
+        bg3_dbg_file_op(op, loc, r ? 0 : -1, ENOENT);
+    }
     return sysv_ret(c, (uint64_t)(uintptr_t)(r ? r : "C"));
 }
-static int32_t shim_newlocale(SeCpu *c) { return sysv_ret(c, (uint64_t)(uintptr_t)get_glibc_c_locale()); }
+static int32_t shim_newlocale(SeCpu *c) {
+    /* Only the C locale exists: case mapping etc. is never language-specific (e.g. Turkish dotless i). */
+    if (bg3_dbg_enabled()) bg3_dbg_file_op("newlocale", (const char *)(uintptr_t)SYSV_ARG1(c), 0, 0);
+    return sysv_ret(c, (uint64_t)(uintptr_t)get_glibc_c_locale());
+}
 static int32_t shim_uselocale(SeCpu *c) { return sysv_ret(c, (uint64_t)(uintptr_t)get_glibc_c_locale()); }
 static int32_t shim_freelocale(SeCpu *c) { return sysv_ret_void(c); }
 static int32_t shim_localeconv(SeCpu *c) { return sysv_ret(c, (uint64_t)(uintptr_t)localeconv()); }

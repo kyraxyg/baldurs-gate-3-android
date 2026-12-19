@@ -105,6 +105,7 @@ for src in \
   "$ROOT/runtime/src/alsa_bridge.c" \
   "$ROOT/runtime/src/pulse_bridge.c" \
   "$ROOT/runtime/src/stubs_shim.c" \
+  "$ROOT/runtime/src/debug_log.c" \
   "$ROOT/android/native/android_main.c"; do
   obj="$OBJ_DIR/$(basename "$src" .c).o"
   "$CLANG" -fPIC -O3 -g -Wall -Wextra -Wno-unused-parameter \

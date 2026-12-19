@@ -1,0 +1,141 @@
+name: Build APK (Lazy JIT)
+
+# Builds the clean-room Lazy JIT APK with tools/build_android.sh --lazy and publishes it as a
+# GitHub Release (direct download link, installable on the phone) and as a workflow artifact.
+#
+# Signing: every build is signed with the same key, so a new APK installs as an update over the
+# previous one (no uninstall, saves kept). If the repository secrets BG3_KEYSTORE_BASE64 /
+# BG3_KEYSTORE_PASSWORD / BG3_KEY_ALIAS / BG3_KEY_PASSWORD exist, that key is used. Otherwise a
+# CI key is generated on the first run and kept in the Actions cache. GitHub drops caches that
+# are unused for 7 days, after which a new key is made and the next APK needs one uninstall;
+# add the secrets to avoid that for good.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "master", "claude/**" ]
+    paths-ignore: [ "**.md", "docs/**" ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK 27.3 + CMake 3.31.6
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "ANDROID_SDK=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.31.6" > /dev/null
+
+      - name: Install Rust (aarch64-linux-android)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            jit/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('jit/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Restore CI signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.bg3-ci-key
+          key: bg3-ci-signing-key-v1
+
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.BG3_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.BG3_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.BG3_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.BG3_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "BG3_KEYSTORE=$RUNNER_TEMP/release.jks"
+              echo "BG3_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "BG3_KEY_ALIAS=$KS_ALIAS"
+              echo "BG3_KEY_PASSWORD=${KEY_PASS:-$KS_PASS}"
+            } >> "$GITHUB_ENV"
+            echo "Signing with the repository key."
+          else
+            KS="$HOME/.bg3-ci-key/ci.p12"
+            if [ ! -f "$KS" ]; then
+              mkdir -p "$HOME/.bg3-ci-key"
+              head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$HOME/.bg3-ci-key/pass"
+              PASS=$(cat "$HOME/.bg3-ci-key/pass")
+              keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias bg3ci \
+                -keyalg RSA -keysize 2048 -validity 20000 \
+                -storepass "$PASS" -keypass "$PASS" -dname "CN=BG3 Android CI"
+              echo "::notice::Generated a new CI signing key (cached for later runs)."
+            fi
+            PASS=$(cat "$HOME/.bg3-ci-key/pass")
+            echo "::add-mask::$PASS"
+            {
+              echo "BG3_KEYSTORE=$KS"
+              echo "BG3_KEYSTORE_PASSWORD=$PASS"
+              echo "BG3_KEY_ALIAS=bg3ci"
+              echo "BG3_KEY_PASSWORD=$PASS"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build (tools/build_android.sh --lazy)
+        run: JOBS=$(nproc) sh tools/build_android.sh --lazy
+
+      - name: Collect
+        id: out
+        run: |
+          APK=$(ls out/*.apk | head -n1)
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          SHORT=$(git rev-parse --short HEAD)
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER-build${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "name=v$VER build ${{ github.run_number }} ($SHORT, ${GITHUB_REF_NAME})" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baldurs-gate-3-android-apk
+          path: |
+            out/*.apk
+            out/SHA256SUMS.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.out.outputs.tag }}" \
+            "${{ steps.out.outputs.apk }}" out/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "${{ steps.out.outputs.name }}" \
+            --notes "Automatic Lazy JIT build of ${GITHUB_SHA} (${GITHUB_REF_NAME}). Download the .apk below and install it on the device."

@@ -444,6 +444,7 @@ static int g_vt_amort = -1;     /* BG3_VT_AMORT: 0=off, 1=amortize heavy VT feed
 static int g_has_store_op_none = 0; /* Set when device supports Vulkan 1.3 or VK_KHR_load_store_op_none */
 static PFN_vkCmdSetFragmentShadingRateKHR g_vrs_cmd = NULL;
 static uint64_t g_frame_idx = 0;
+uint64_t bg3_vk_frame_count(void) { return __atomic_load_n(&g_frame_idx, __ATOMIC_RELAXED); }
 static uint32_t g_frame_shad_cs_idx = 0;
 static uint32_t g_frame_shad_ls_idx = 0;
 static uint32_t g_frame_shad_pt_idx = 0;

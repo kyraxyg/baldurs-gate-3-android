@@ -51,6 +51,7 @@ public class Launcher extends Activity {
     private static final int REQ_EXPORT_LOG = 1006;
     private static final int REQ_PERMISSION = 1007;
     private static final int REQ_COPY_FOLDER = 1008;
+    private static final int REQ_EXPORT_BUNDLE = 1009;
 
     // Palette
     private static final int C_BG = 0xFF0D0C11;
@@ -411,6 +412,22 @@ public class Launcher extends Activity {
     // ---------------------------------------------------------------------------------------
 
     private void buildAdvancedTab() {
+        LinearLayout dbg = card(R.string.card_debug, R.string.card_debug_hint);
+        dbg.addView(switchRow(getString(R.string.debug_mode_label), DebugBundle.isEnabled(this),
+                on -> prefs.edit().putBoolean(DebugBundle.PREF_DEBUG, on).apply()));
+        dbg.addView(buttonRow(button(getString(R.string.btn_export_bundle), true, v -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/zip");
+            i.putExtra(Intent.EXTRA_TITLE, "bg3-debug-"
+                    + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new java.util.Date()) + ".zip");
+            try {
+                startActivityForResult(i, REQ_EXPORT_BUNDLE);
+            } catch (Exception e) {
+                setStatus(getString(R.string.status_log_export_failed, String.valueOf(e.getMessage())));
+            }
+        })));
+
         LinearLayout d = card(R.string.card_driver, R.string.card_driver_hint);
         final String[] modes = customDrivers.hasBundledTurnip()
                 ? new String[] { "auto", "turnip", "system", "custom" }
@@ -765,7 +782,8 @@ public class Launcher extends Activity {
                 .append(" | preset=").append(presetStr)
                 .append(" | swap_rb=").append(swapRb ? "on" : "off")
                 .append(" | fast_shadows=off")
-                .append(" | touch_mouse=").append(touchMouse ? "on" : "off").append('\n');
+                .append(" | touch_mouse=").append(touchMouse ? "on" : "off")
+                .append(" | debug=").append(DebugBundle.isEnabled(this) ? "on" : "off").append('\n');
         sb.append("Game: ").append(GameLocation.isExternal(this) ? "in-place" : "app-storage")
                 .append(" | language=").append(lang)
                 .append(" (pak ").append(GameLocation.isGameRoot(gd) && LanguageManager.isInstalled(gd, lang) ? "found" : "MISSING")
@@ -847,6 +865,27 @@ public class Launcher extends Activity {
                         runOnUiThread(() -> setStatus(getString(R.string.status_log_export_failed, String.valueOf(e.getMessage()))));
                     }
                 }, "log-export").start();
+                return;
+            }
+            case REQ_EXPORT_BUNDLE: {
+                final String hdr = buildDiagnosticHeader();
+                setStatus(getString(R.string.status_log_exporting));
+                progressBar.setVisibility(View.VISIBLE);
+                progressBar.setIndeterminate(true);
+                new Thread(() -> {
+                    String msg;
+                    try {
+                        long n = DebugBundle.export(this, getContentResolver(), uri, hdr);
+                        msg = getString(R.string.bundle_exported, Math.max(1L, (n + 1023L) / 1024L));
+                    } catch (Exception e) {
+                        msg = getString(R.string.status_log_export_failed, String.valueOf(e.getMessage()));
+                    }
+                    final String m = msg;
+                    runOnUiThread(() -> {
+                        progressBar.setVisibility(View.GONE);
+                        setStatus(m);
+                    });
+                }, "bundle-export").start();
                 return;
             }
             case REQ_DRIVER:

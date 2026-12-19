@@ -136,6 +136,11 @@
     <string name="legacy_target">Target: %1$s</string>
     <string name="btn_import_folder">Copy from folder</string>
     <string name="btn_import_pack">Extract ZIP</string>
+    <string name="card_debug">Debug mode</string>
+    <string name="card_debug_hint">For black screens and crashes: records every file the game opens, the game\'s own output, the full logcat and a heartbeat every 5 s. Slightly slower; turn it off after testing. Then export the debug package and share it.</string>
+    <string name="debug_mode_label">Run in debug mode</string>
+    <string name="btn_export_bundle">Export debug package (.zip)</string>
+    <string name="bundle_exported">Debug package exported (%1$d KB of logs).</string>
     <string name="status_pack_unreadable">Data pack could not be read.</string>
     <string name="status_pack_unreadable_err">Data pack could not be read: %1$s</string>
     <string name="progress_extracting">Extracting: %1$s … %2$.2f / %3$.2f GB</string>

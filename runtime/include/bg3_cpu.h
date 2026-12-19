@@ -282,6 +282,13 @@ uint32_t bg3_android_audio_underruns(void);
 void bg3_android_audio_shutdown(void);
 void bg3_android_clear_crash_log(void);
 
+/* Debug-mode diagnostics (debug_log.c, BG3_DEBUG=1). */
+int bg3_dbg_enabled(void);
+double bg3_dbg_uptime(void);
+void bg3_dbg_file_op(const char *op, const char *path, long result, int err);
+void bg3_dbg_guest_output(int fd, const void *buf, size_t len);
+uint64_t bg3_vk_frame_count(void);
+
 #ifdef __cplusplus
 }
 #endif

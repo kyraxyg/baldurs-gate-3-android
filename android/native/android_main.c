@@ -5,6 +5,7 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <malloc.h>
@@ -372,6 +373,74 @@ static void android_crash_handler(int sig, siginfo_t *si, void *uctx) {
 }
 
 /* ============================================================================
+ * Debug-mode watchdog (BG3_DEBUG=1): heartbeat in runtime.log every 5 s so a
+ * black screen can be told apart from a hang, a crash or a slow load.
+ * ============================================================================ */
+
+static long read_mem_available_mb(void) {
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (!f) return -1;
+    char line[128];
+    long kb = -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "MemAvailable: %ld kB", &kb) == 1) break;
+    }
+    fclose(f);
+    return kb < 0 ? -1 : kb / 1024;
+}
+
+static long read_self_rss_mb(void) {
+    FILE *f = fopen("/proc/self/statm", "r");
+    if (!f) return -1;
+    long size = 0, rss = 0;
+    int n = fscanf(f, "%ld %ld", &size, &rss);
+    fclose(f);
+    if (n != 2) return -1;
+    return rss * (sysconf(_SC_PAGESIZE) / 1024) / 1024;
+}
+
+static int count_threads(void) {
+    DIR *d = opendir("/proc/self/task");
+    if (!d) return -1;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) if (e->d_name[0] != '.') n++;
+    closedir(d);
+    return n;
+}
+
+static void *bg3_debug_watchdog(void *unused) {
+    (void)unused;
+    uint64_t last_frames = 0;
+    double last_change = bg3_dbg_uptime();
+    int first_frame_logged = 0;
+    while (g_game_running) {
+        sleep(5);
+        uint64_t fr = bg3_vk_frame_count();
+        double now = bg3_dbg_uptime();
+        if (fr != last_frames) last_change = now;
+        if (!first_frame_logged && fr > 0) {
+            first_frame_logged = 1;
+            char l[96];
+            snprintf(l, sizeof(l), "[dbg] first frame presented at t=%.1fs", now);
+            append_runtime_log(l);
+        }
+        int sw = 0, sh = 0;
+        bg3_android_get_surface_size(&sw, &sh);
+        char line[256];
+        snprintf(line, sizeof(line),
+                 "[dbg] t=%.0fs frames=%llu (+%llu) stalled=%.0fs surface=%dx%d paused=%d threads=%d rss=%ldMB memavail=%ldMB",
+                 now, (unsigned long long)fr, (unsigned long long)(fr - last_frames),
+                 now - last_change, sw, sh, g_surface_paused, count_threads(),
+                 read_self_rss_mb(), read_mem_available_mb());
+        append_runtime_log(line);
+        LOGI("%s", line);
+        last_frames = fr;
+    }
+    return NULL;
+}
+
+/* ============================================================================
  * Engine Thread & JNI Entrypoints
  * ============================================================================ */
 
@@ -410,6 +479,16 @@ static void *bg3_engine_thread(void *opaque) {
     LOGI("Starting BG3 Clean-Room Lazy JIT: game=%s user=%s res_cap=%dx%d low_ram=%d phys=%lluMB",
          lp->game_dir, lp->user_dir, g_bg3_max_width, g_bg3_max_height,
          bg3_is_low_ram(), (unsigned long long)bg3_phys_ram_mb());
+
+    if (bg3_dbg_enabled()) {
+        append_runtime_log("[dbg] Debug mode ON: debug_files.log, debug_guest_output.log, heartbeat every 5 s");
+        pthread_t wd;
+        pthread_attr_t wa;
+        pthread_attr_init(&wa);
+        pthread_attr_setdetachstate(&wa, PTHREAD_CREATE_DETACHED);
+        pthread_create(&wd, &wa, bg3_debug_watchdog, NULL);
+        pthread_attr_destroy(&wa);
+    }
 
     if (bg3_is_low_ram()) {
 #ifdef M_DECAY_TIME
