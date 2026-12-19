@@ -2,6 +2,11 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.2] - 2026-12-19
+
+### Changed
+- First build signed with the repository's permanent release key (Actions secrets). Later builds install as updates over this one.
+
 ## [0.3.1] - 2026-12-19
 
 ### Added
