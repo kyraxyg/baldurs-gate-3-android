@@ -9,8 +9,8 @@ android {
         applicationId = "ch.plum.bg3"
         minSdk = 29
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.2.24"
+        versionCode = 29
+        versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("BG3_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())
@@ -42,6 +42,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(if (ks != null) "own" else "debug")
         }
+    }
+    lint {
+        // German strings cover only part of the launcher; missing ones fall back to English.
+        disable += setOf("MissingTranslation", "ScopedStorage")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

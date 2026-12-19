@@ -89,11 +89,11 @@ Side-by-side end-to-end hardware comparison showing what to expect on a **high-e
 ## Installing Game Data
 
 1. Install the signed APK (`baldurs-gate-3-android-*.apk`).
-2. Copy your Linux / Steam Deck *Baldur's Gate 3* installation (`bin/` and `Data/`) using one of:
-   - **Choose Folder** in the launcher
-   - **Choose Data Pack (ZIP / ZIP64)** in the launcher
-   - Direct USB copy to `/sdcard/Android/data/ch.plum.bg3/files/game/`
-3. Select your render resolution cap (`720p`, `900p`, or `1080p`) and preset, then tap **Play**.
+2. Copy your Linux / Steam Deck *Baldur's Gate 3* installation (`bin/` and `Data/`) to any folder on the device or SD card, e.g. `/sdcard/Games/BG3/`.
+3. In the launcher (**Game** tab) tap **Choose folder** or **Find automatically** and allow **All files access** when asked. The game runs **in place** from that folder: nothing is copied, and updating or reinstalling the APK does not touch it.
+   - The old copy-into-app import (`Android/data/ch.plum.bg3/files/game/`, folder or ZIP) is still available under **Advanced** and is used automatically if it already holds the game.
+4. **Game language:** pick one under **Game → Game language**. The launcher edits `Data/Localization/language.lsx` in the game folder after backing up the original to `.bg3android_backup/`; **Restore originals** puts every changed file back. Only languages whose `Data/Localization/<Language>/<Language>.pak` is present can be selected. Steam only downloads the language chosen in Steam, so to add one, select it in Steam (Properties → Language), let it download and copy that `Data/Localization/<Language>` folder over.
+5. Select your render resolution cap (`720p`, `900p`, or `1080p`) and preset, then tap **Play**.
 
 ---
 

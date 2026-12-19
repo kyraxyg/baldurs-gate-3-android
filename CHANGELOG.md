@@ -2,6 +2,20 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.0] - 2026-12-19
+
+### Added
+- **Run the game in place:** pick any folder (internal storage or SD card) with *Choose folder*, *Find automatically* or *Enter path*; the game runs from there via "All files access" instead of being copied into `Android/data`. Reinstalling or updating the APK no longer means re-importing ~150 GB.
+- **Game language switcher:** lists installed languages from `Data/Localization/<Language>/<Language>.pak`, rewrites `Data/Localization/language.lsx`, and refuses languages whose pak is missing (the cause of a black screen at startup). Play warns if the configured language is missing and offers to switch to English.
+- **Backup & restore of game files:** every game file the launcher changes is first copied to `<game>/.bg3android_backup/`; *Restore originals* puts everything back and removes added files.
+- **Turkish launcher translation** (`values-tr`).
+
+### Changed
+- **New launcher UI:** hero panel with status and a large Play button, and tabbed cards (Game · Graphics · Controls · Advanced) with segmented selectors and switches instead of cycling buttons. The old copy/ZIP import moved to *Advanced*.
+
+### Fixed
+- `SaveManager` used `InputStream.readAllBytes()` (API 33) while `minSdk` is 29, which crashes on Android 10–12 when graphic settings are applied.
+
 ## [0.2.24] - 2026-12-10
 
 ### Fixed (Rapid Shadow Flashing With `Fast Shadows (FPS): On` — Issue #9)

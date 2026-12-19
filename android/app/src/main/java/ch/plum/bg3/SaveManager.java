@@ -93,8 +93,11 @@ public final class SaveManager {
         LinkedHashMap<String, String[]> entries = new LinkedHashMap<>();
         if (f.isFile() && f.length() < 1024 * 1024) {
             try (FileInputStream in = new FileInputStream(f)) {
-                byte[] data = in.readAllBytes();
-                String xml = new String(data, StandardCharsets.UTF_8);
+                // InputStream.readAllBytes() needs API 33; minSdk is 29.
+                byte[] data = new byte[(int) f.length()];
+                int off = 0, rd;
+                while (off < data.length && (rd = in.read(data, off, data.length - off)) > 0) off += rd;
+                String xml = new String(data, 0, off, StandardCharsets.UTF_8);
                 Pattern nodePat = Pattern.compile(
                         "<node\\s+id=\"ConfigEntry\"[^>]*>(.*?)</node>", Pattern.DOTALL);
                 Pattern attrPat = Pattern.compile(
