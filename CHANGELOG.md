@@ -2,6 +2,14 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.3] - 2026-12-19
+
+### Fixed
+- **Controller buttons read by polling never registered as pressed** (e.g. *A* in the world did nothing while *A* in menus worked): `SDL_GameControllerGetButton`, `SDL_GameControllerGetAxis`, `SDL_JoystickGetButton/GetAxis` and related queries had no implementation and fell through to the generic stub that returns 0. They now report the state of the events already delivered to the game, for both the on-screen and hardware controllers.
+
+### Added
+- Debug mode now also writes `debug_events.log`: controller/mouse button events as delivered to the game and every unimplemented host import the game calls.
+
 ## [0.3.2] - 2026-12-19
 
 ### Changed

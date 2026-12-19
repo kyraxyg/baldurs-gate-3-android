@@ -193,6 +193,12 @@ static int32_t unimplemented_stub(SeCpu *c, void *ctx) {
     TrampEntry *e = (TrampEntry *)ctx;
     if (!e->warned) {
         e->warned = 1;
+        if (bg3_dbg_enabled()) {
+            char l[256];
+            snprintf(l, sizeof(l), "UNIMPLEMENTED import called: %s (rdi=0x%llx rsi=0x%llx) -> returned 0",
+                     e->name, (unsigned long long)SYSV_ARG0(c), (unsigned long long)SYSV_ARG1(c));
+            bg3_dbg_note(l);
+        }
         LOGW("UNIMPLEMENTED host import called: %s (rdi=0x%llx rsi=0x%llx rdx=0x%llx)",
              e->name,
              (unsigned long long)SYSV_ARG0(c),

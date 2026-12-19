@@ -329,6 +329,42 @@ static int32_t shim_SDL_GetWindowWMInfo(SeCpu *c) {
 }
 
 static uint32_t g_last_down_ts_btn[32] = {0};
+
+/* Controller state as seen by the game: updated when an event is delivered through
+ * SDL_PollEvent, so polled state (SDL_GameControllerGetButton/GetAxis) and events agree. */
+static volatile uint8_t g_pad_btn[32];
+static volatile int16_t g_pad_axis[8];
+
+static void track_delivered_event(const Bg3SDLEvent *ev) {
+    if (ev->type == 0x651u || ev->type == 0x652u) {
+        uint8_t b = ev->data[4];
+        if (b < 32) g_pad_btn[b] = (ev->type == 0x651u) ? 1 : 0;
+        if (bg3_dbg_enabled()) {
+            char l[96];
+            snprintf(l, sizeof(l), "pad button %u %s ts=%u", b, ev->type == 0x651u ? "DOWN" : "UP", ev->timestamp);
+            bg3_dbg_note(l);
+        }
+    } else if (ev->type == 0x650u) {
+        uint8_t a = ev->data[4];
+        int16_t v;
+        memcpy(&v, ev->data + 8, 2);
+        if (a < 8) {
+            if (bg3_dbg_enabled() && a >= 4 && ((v > 16000) != (g_pad_axis[a] > 16000))) {
+                char l[64];
+                snprintf(l, sizeof(l), "pad trigger %u %s", a, v > 16000 ? "DOWN" : "UP");
+                bg3_dbg_note(l);
+            }
+            g_pad_axis[a] = v;
+        }
+    } else if (bg3_dbg_enabled() && (ev->type == 0x401u || ev->type == 0x402u)) {
+        char l[96];
+        int32_t x, y;
+        memcpy(&x, ev->data + 12, 4);
+        memcpy(&y, ev->data + 16, 4);
+        snprintf(l, sizeof(l), "mouse button %u %s at %d,%d", ev->data[8], ev->type == 0x401u ? "DOWN" : "UP", x, y);
+        bg3_dbg_note(l);
+    }
+}
 static uint32_t g_last_down_ts_key[256] = {0};
 
 static int32_t shim_SDL_PollEvent(SeCpu *c) {
@@ -373,6 +409,7 @@ static int32_t shim_SDL_PollEvent(SeCpu *c) {
             g_last_down_ts_key[sc] = ev->timestamp ? ev->timestamp : 1;
         }
         if (out) *out = *ev;
+        track_delivered_event(ev);
         g_evq_tail = (g_evq_tail + 1) % EVENT_Q_CAP;
         pthread_mutex_unlock(&g_evq_lock);
         return sysv_ret(c, 1);
@@ -582,6 +619,42 @@ static int32_t shim_SDL_GameControllerSetLED(SeCpu *c) { return sysv_ret(c, (uin
 static int32_t shim_SDL_GameControllerHasRumble(SeCpu *c) { return sysv_ret(c, 0); }
 static int32_t shim_SDL_GameControllerRumble(SeCpu *c) { return sysv_ret(c, 0); }
 
+/* Polled controller state. These used to fall through to the "unimplemented import" stub,
+ * which returns 0: any game logic that reads the button state instead of events (e.g. world
+ * interaction on A) then never saw a press. */
+static int32_t shim_SDL_GameControllerGetButton(SeCpu *c) {
+    uint32_t b = (uint32_t)SYSV_ARG1(c);
+    return sysv_ret(c, b < 32 ? g_pad_btn[b] : 0);
+}
+static int32_t shim_SDL_GameControllerGetAxis(SeCpu *c) {
+    uint32_t a = (uint32_t)SYSV_ARG1(c);
+    int16_t v = a < 8 ? g_pad_axis[a] : 0;
+    return sysv_ret(c, (uint64_t)(int64_t)v);
+}
+static int32_t shim_SDL_GameControllerGetAttached(SeCpu *c) { return sysv_ret(c, g_controller_connected ? 1 : 0); }
+static int32_t shim_SDL_GameControllerUpdate(SeCpu *c) { return sysv_ret_void(c); }
+static int32_t shim_SDL_GameControllerEventState(SeCpu *c) { return sysv_ret(c, 1); /* SDL_ENABLE */ }
+static int32_t shim_SDL_GameControllerName(SeCpu *c) { return sysv_ret(c, (uint64_t)(uintptr_t)"Xbox Controller"); }
+static int32_t shim_SDL_GameControllerFromInstanceID(SeCpu *c) {
+    return sysv_ret(c, g_controller_connected ? 0x53444C4700000001ULL : 0);
+}
+static int32_t shim_SDL_JoystickGetAttached(SeCpu *c) { return sysv_ret(c, g_controller_connected ? 1 : 0); }
+static int32_t shim_SDL_JoystickUpdate(SeCpu *c) { return sysv_ret_void(c); }
+static int32_t shim_SDL_JoystickEventState(SeCpu *c) { return sysv_ret(c, 1); }
+static int32_t shim_SDL_JoystickNumButtons(SeCpu *c) { return sysv_ret(c, 15); }
+static int32_t shim_SDL_JoystickNumAxes(SeCpu *c) { return sysv_ret(c, 6); }
+static int32_t shim_SDL_JoystickNumHats(SeCpu *c) { return sysv_ret(c, 0); }
+static int32_t shim_SDL_JoystickGetButton(SeCpu *c) {
+    uint32_t b = (uint32_t)SYSV_ARG1(c);
+    return sysv_ret(c, b < 32 ? g_pad_btn[b] : 0);
+}
+static int32_t shim_SDL_JoystickGetAxis(SeCpu *c) {
+    uint32_t a = (uint32_t)SYSV_ARG1(c);
+    int16_t v = a < 8 ? g_pad_axis[a] : 0;
+    return sysv_ret(c, (uint64_t)(int64_t)v);
+}
+static int32_t shim_SDL_JoystickName(SeCpu *c) { return sysv_ret(c, (uint64_t)(uintptr_t)"Xbox Controller"); }
+
 void bg3_register_sdl2_shims(void) {
     bg3_register_trampoline("SDL_Init", shim_SDL_Init);
     bg3_register_trampoline("SDL_InitSubSystem", shim_SDL_InitSubSystem);
@@ -661,4 +734,20 @@ void bg3_register_sdl2_shims(void) {
     bg3_register_trampoline("SDL_GameControllerSetLED", shim_SDL_GameControllerSetLED);
     bg3_register_trampoline("SDL_GameControllerHasRumble", shim_SDL_GameControllerHasRumble);
     bg3_register_trampoline("SDL_GameControllerRumble", shim_SDL_GameControllerRumble);
+    bg3_register_trampoline("SDL_GameControllerGetButton", shim_SDL_GameControllerGetButton);
+    bg3_register_trampoline("SDL_GameControllerGetAxis", shim_SDL_GameControllerGetAxis);
+    bg3_register_trampoline("SDL_GameControllerGetAttached", shim_SDL_GameControllerGetAttached);
+    bg3_register_trampoline("SDL_GameControllerUpdate", shim_SDL_GameControllerUpdate);
+    bg3_register_trampoline("SDL_GameControllerEventState", shim_SDL_GameControllerEventState);
+    bg3_register_trampoline("SDL_GameControllerName", shim_SDL_GameControllerName);
+    bg3_register_trampoline("SDL_GameControllerFromInstanceID", shim_SDL_GameControllerFromInstanceID);
+    bg3_register_trampoline("SDL_JoystickGetAttached", shim_SDL_JoystickGetAttached);
+    bg3_register_trampoline("SDL_JoystickUpdate", shim_SDL_JoystickUpdate);
+    bg3_register_trampoline("SDL_JoystickEventState", shim_SDL_JoystickEventState);
+    bg3_register_trampoline("SDL_JoystickNumButtons", shim_SDL_JoystickNumButtons);
+    bg3_register_trampoline("SDL_JoystickNumAxes", shim_SDL_JoystickNumAxes);
+    bg3_register_trampoline("SDL_JoystickNumHats", shim_SDL_JoystickNumHats);
+    bg3_register_trampoline("SDL_JoystickGetButton", shim_SDL_JoystickGetButton);
+    bg3_register_trampoline("SDL_JoystickGetAxis", shim_SDL_JoystickGetAxis);
+    bg3_register_trampoline("SDL_JoystickName", shim_SDL_JoystickName);
 }

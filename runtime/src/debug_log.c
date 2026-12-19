@@ -1,8 +1,9 @@
 /* Debug-mode diagnostics (enabled with BG3_DEBUG=1 from the launcher's "Debug mode" switch).
  *
- * Writes three files into $BG3_USER_DIR so a black screen / hang can be diagnosed without adb:
+ * Writes these files into $BG3_USER_DIR so a black screen / hang can be diagnosed without adb:
  *   debug_files.log         every file the game opens (path, result, errno) + failed stat/access
  *   debug_guest_output.log  the game's own stdout/stderr (normally only in logcat as BG3OUT)
+ *   debug_events.log        input events delivered to the game + unimplemented imports it called
  *   runtime.log             heartbeat lines from the watchdog in android_main.c
  * Each file is capped so a long session cannot fill the storage.
  */
@@ -24,6 +25,8 @@ static int g_dbg = -1;
 static pthread_mutex_t g_dbg_lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *g_files_log;
 static FILE *g_out_log;
+static FILE *g_events_log;
+static long g_events_bytes;
 static long g_files_bytes;
 static long g_out_bytes;
 static struct timespec g_t0;
@@ -73,6 +76,18 @@ void bg3_dbg_file_op(const char *op, const char *path, long result, int err) {
         if (n > 0) g_files_bytes += n;
         if (g_files_bytes >= DBG_FILES_CAP) fprintf(g_files_log, "# size cap reached, stopping\n");
         fflush(g_files_log);
+    }
+    pthread_mutex_unlock(&g_dbg_lock);
+}
+
+void bg3_dbg_note(const char *line) {
+    if (!bg3_dbg_enabled() || !line) return;
+    pthread_mutex_lock(&g_dbg_lock);
+    if (!g_events_log) g_events_log = open_in_user_dir("debug_events.log");
+    if (g_events_log && g_events_bytes < DBG_OUTPUT_CAP) {
+        int n = fprintf(g_events_log, "%9.3f %s\n", bg3_dbg_uptime(), line);
+        if (n > 0) g_events_bytes += n;
+        fflush(g_events_log);
     }
     pthread_mutex_unlock(&g_dbg_lock);
 }

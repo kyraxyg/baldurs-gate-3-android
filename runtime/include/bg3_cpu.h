@@ -287,6 +287,7 @@ int bg3_dbg_enabled(void);
 double bg3_dbg_uptime(void);
 void bg3_dbg_file_op(const char *op, const char *path, long result, int err);
 void bg3_dbg_guest_output(int fd, const void *buf, size_t len);
+void bg3_dbg_note(const char *line);
 uint64_t bg3_vk_frame_count(void);
 
 #ifdef __cplusplus
