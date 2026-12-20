@@ -2,6 +2,14 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.8] - 2026-12-20
+
+### Changed (HDR calibration slider)
+- **The game window asks Android for HDR mode** (`Window.setColorMode(COLOR_MODE_HDR)` and, on Android 15+, `setDesiredHdrHeadroom` from the panel's HDR peak). Without it some devices keep the panel at SDR brightness and tone-map PQ content down to it, which makes every calibration step above the first look the same. Skipped when *HDR brightness data* is *Off* or the panel reports no HDR.
+
+### Added (debug)
+- In debug mode the Vulkan bridge saves the SPIR-V of shaders that encode HDR10 PQ, or that are created right after the engine opens a *Calibration* shader/page, to `user/debug_shaders/` (max 48 files, cleared each start). The debug package exports them under `shaders/`, so the in-game HDR calibration shader can be analysed.
+
 ## [0.3.7] - 2026-12-20
 
 ### Added (HDR peak from the panel)

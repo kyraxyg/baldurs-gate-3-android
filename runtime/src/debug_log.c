@@ -55,8 +55,14 @@ static FILE *open_in_user_dir(const char *name) {
     return fopen(p, "w");
 }
 
+/* Time the engine last touched a calibration shader/page: vk_bridge dumps the SPIR-V of
+ * shader modules created shortly after it (HDR calibration analysis). */
+static volatile double g_shader_hint = -1.0;
+double bg3_dbg_shader_hint_time(void) { return g_shader_hint; }
+
 void bg3_dbg_file_op(const char *op, const char *path, long result, int err) {
     if (!bg3_dbg_enabled()) return;
+    if (path && strstr(path, "Calibration")) g_shader_hint = bg3_dbg_uptime();
     pthread_mutex_lock(&g_dbg_lock);
     if (!g_files_log) {
         g_files_log = open_in_user_dir("debug_files.log");

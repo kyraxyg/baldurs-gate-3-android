@@ -3,6 +3,7 @@
 
 #include <dlfcn.h>
 #include <stdarg.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -2061,12 +2062,62 @@ static VkPipeline cvrs3_get_prep_for_layout(VkPipelineLayout layout) {
     return prep;
 }
 
+/* Debug mode: save the SPIR-V of shader modules that encode HDR10 PQ (contain the ST 2084
+ * constants m1=0.1593017578125 / m2=78.84375) or that are created within 3 s after the engine
+ * opened a *Calibration* shader or page, into $BG3_USER_DIR/debug_shaders/ (max 48 files).
+ * The debug bundle exports them so the HDR calibration path can be analysed. */
+static void vk_hdr_note(const char *fmt, ...);
+
+static void vk_dbg_dump_shader(const uint32_t *words, size_t bytes) {
+    if (!bg3_dbg_enabled() || !words || bytes < 20 || (bytes & 3) || words[0] != 0x07230203u) return;
+    static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
+    static uint32_t seen[128];
+    static unsigned nseen = 0, ndump = 0;
+    size_t n = bytes >> 2;
+    int pq = 0;
+    for (size_t i = 5; i < n; i++) {
+        if (words[i] == 0x429DB000u || words[i] == 0x3E232000u) { pq = 1; break; }
+    }
+    double hint = bg3_dbg_shader_hint_time();
+    double now = bg3_dbg_uptime();
+    int near_calib = hint >= 0.0 && now >= hint && now - hint < 3.0;
+    if (!pq && !near_calib) return;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) { h ^= words[i]; h *= 16777619u; }
+    pthread_mutex_lock(&lk);
+    for (unsigned i = 0; i < nseen; i++) if (seen[i] == h) { pthread_mutex_unlock(&lk); return; }
+    if (ndump >= 48) { pthread_mutex_unlock(&lk); return; }
+    if (nseen < 128) seen[nseen++] = h;
+    unsigned idx = ndump++;
+    pthread_mutex_unlock(&lk);
+    const char *ud = getenv("BG3_USER_DIR");
+    if (!ud || !ud[0]) return;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/debug_shaders", ud);
+    mkdir(path, 0755);
+    snprintf(path, sizeof(path), "%s/debug_shaders/%02u_%s_%08x_t%.1f.spv", ud, idx,
+             pq ? (near_calib ? "pq_calib" : "pq") : "calib", h, now);
+    FILE *f = fopen(path, "wb");
+    if (f) { fwrite(words, 1, bytes, f); fclose(f); }
+    vk_hdr_note("shader dump %s (%zu bytes, calib_hint=%.1f)", path, bytes, hint);
+}
+
+static int32_t vk_dbg_CreateShaderModule(SeCpu *c, void *ctx) {
+    PFN_vkCreateShaderModule fn = (PFN_vkCreateShaderModule)ctx;
+    VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
+    const VkShaderModuleCreateInfo *in = (const VkShaderModuleCreateInfo *)(uintptr_t)SYSV_ARG1(c);
+    VkShaderModule *out = (VkShaderModule *)(uintptr_t)SYSV_ARG3(c);
+    if (in && in->pCode) vk_dbg_dump_shader(in->pCode, in->codeSize);
+    return sysv_ret(c, (uint64_t)(int64_t)fn(dev, in, NULL, out));
+}
+
 static int32_t vk_opt_CreateShaderModule(SeCpu *c, void *ctx) {
     PFN_vkCreateShaderModule fn = (PFN_vkCreateShaderModule)ctx;
     VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
     const VkShaderModuleCreateInfo *in = (const VkShaderModuleCreateInfo *)(uintptr_t)SYSV_ARG1(c);
     const VkAllocationCallbacks *al = (const VkAllocationCallbacks *)(uintptr_t)SYSV_ARG2(c);
     VkShaderModule *out = (VkShaderModule *)(uintptr_t)SYSV_ARG3(c);
+    if (in && in->pCode) vk_dbg_dump_shader(in->pCode, in->codeSize);
     if (!in || !in->pCode || in->codeSize < 20 || (in->codeSize & 3) != 0 || !out) {
         return sysv_ret(c, (uint64_t)(int64_t)fn(dev, in, al, out));
     }
@@ -5198,6 +5249,8 @@ static uint64_t wrap_vk_symbol(const char *name, void *host_fn) {
         va = bg3_register_trampoline_ctx(tname, vk_thunk_CmdSetFragmentShadingRateKHR, host_fn);
     } else if ((vk_prof_enabled() || vk_no_zpre_enabled() || vk_vt_amort_enabled() || vk_cvrs_mode() > 0 || vk_fast_dither_enabled() || vk_fp16_mode() > 0) && strcmp(name, "vkCreateShaderModule") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_opt_CreateShaderModule, host_fn);
+    } else if (bg3_dbg_enabled() && strcmp(name, "vkCreateShaderModule") == 0) {
+        va = bg3_register_trampoline_ctx(tname, vk_dbg_CreateShaderModule, host_fn);
     } else if ((vk_prof_enabled() || vk_vt_amort_enabled() || vk_cvrs_mode() >= 3) && strcmp(name, "vkCreateComputePipelines") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_opt_CreateComputePipelines, host_fn);
     } else if ((vk_vrs_mode() > 0 || vk_no_zpre_enabled() || vk_prof_enabled() >= 2) && strcmp(name, "vkCreateGraphicsPipelines") == 0) {

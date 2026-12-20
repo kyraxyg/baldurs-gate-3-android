@@ -1,5 +1,6 @@
 package ch.plum.bg3;
 
+import java.io.File;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -61,7 +62,12 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         nativeSetEnv("BG3_USER_DIR", Launcher.userDir(this).getAbsolutePath());
         boolean debug = DebugBundle.isEnabled(this);
         nativeSetEnv("BG3_DEBUG", debug ? "1" : "0");
-        if (debug) DebugBundle.startLogcatCapture(this);
+        if (debug) {
+            DebugBundle.startLogcatCapture(this);
+            File[] oldSpv = new File(Launcher.userDir(this), "debug_shaders").listFiles();
+            if (oldSpv != null) for (File f : oldSpv) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        }
         int hdrMeta = prefs.getInt(Launcher.PREF_HDR_META, 0);
         nativeSetEnv("BG3_HDR_META", hdrMeta == 1 ? "game" : hdrMeta == 2 ? "off" : "auto");
         float hdrMax = 0f, hdrMin = 0f;
@@ -72,6 +78,21 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
                 hdrMin = hc.getDesiredMinLuminance();
             }
         } catch (Throwable ignored) { }
+        // Ask Android to show this window in HDR mode with the full HDR headroom. Without it some
+        // devices keep the panel at SDR brightness and tone-map PQ content down to it, so every
+        // highlight above SDR white looks the same (HDR calibration emblem vanishes at once).
+        if (hdrMeta != 2 && hdrMax > 0f) {
+            try {
+                getWindow().setColorMode(android.content.pm.ActivityInfo.COLOR_MODE_HDR);
+                if (Build.VERSION.SDK_INT >= 35) {
+                    float headroom = hdrMax / 100f; // ratio of HDR peak to a ~100-nit SDR white
+                    getWindow().setDesiredHdrHeadroom(Math.max(1f, Math.min(10000f, headroom)));
+                }
+                android.util.Log.i("BG3PORT", "HDR window: colorMode=HDR peak=" + hdrMax + " nits");
+            } catch (Throwable t) {
+                android.util.Log.w("BG3PORT", "HDR window request failed: " + t);
+            }
+        }
         nativeSetEnv("BG3_DISPLAY_MAX_NITS", hdrMax > 0f ? Float.toString(hdrMax) : "");
         nativeSetEnv("BG3_DISPLAY_MIN_NITS", hdrMin > 0f ? Float.toString(hdrMin) : "");
         if ("custom".equals(drvMode) && drvMgr.hasInstalled()) {

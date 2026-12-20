@@ -86,6 +86,14 @@ public final class DebugBundle {
                         }
                     }
                 }
+                // SPIR-V of HDR (PQ) / calibration shaders saved by the Vulkan bridge in debug mode.
+                File[] spv = new File(user, "debug_shaders").listFiles();
+                if (spv != null) {
+                    Arrays.sort(spv);
+                    for (File f : spv) {
+                        if (f.isFile() && f.getName().endsWith(".spv")) written += putFile(zos, "shaders/" + f.getName(), f);
+                    }
+                }
                 File gs = SaveManager.graphicSettingsFile(ctx);
                 if (gs.isFile()) written += putFile(zos, "config/graphicSettings.lsx", gs);
                 File gd = Launcher.gameDir(ctx);
