@@ -4520,23 +4520,71 @@ static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
     return sysv_ret(c, (uint64_t)(int64_t)r);
 }
 
-/* vkSetHdrMetadataEXT: pass through, logging the mastering/content light levels
- * BG3 derives from its HDR calibration sliders (first call + every change). */
+/* vkSetHdrMetadataEXT.
+ * BG3 sends SMPTE ST 2086 raw units (luminance in 0.0001 cd/m2: maxLuminance=10000000,
+ * minLuminance=1), but Vulkan defines these fields in cd/m2 (nits). Android's loader
+ * forwards them to SurfaceFlinger as nits, so the content claims a 10,000,000-nit peak
+ * and the display tone mapper squeezes every highlight above paper white into the same
+ * level: the HDR calibration emblem vanishes after one slider step.
+ * BG3_HDR_META: auto (default) = convert units and, when known, use the panel's real peak
+ * (BG3_DISPLAY_MAX_NITS / BG3_DISPLAY_MIN_NITS from Display.HdrCapabilities) so no extra
+ * tone mapping happens and the in-game calibration decides the clip point;
+ * game = pass the game's values unchanged; off = do not send HDR metadata at all. */
+static float vk_env_float(const char *name) {
+    const char *e = getenv(name);
+    if (!e || !e[0]) return 0.f;
+    float v = strtof(e, NULL);
+    return (v > 0.f && v < 100000.f) ? v : 0.f;
+}
+
+static void vk_hdr_fix_metadata(VkHdrMetadataEXT *m, float disp_max, float disp_min) {
+    if (m->maxLuminance > 10000.f) {           /* ST 2086 0.0001-nit units */
+        m->maxLuminance /= 10000.f;
+        if (m->minLuminance >= 0.5f) m->minLuminance /= 10000.f;
+    }
+    if (m->maxContentLightLevel > 10000.f) m->maxContentLightLevel = 0.f;          /* unknown */
+    if (m->maxFrameAverageLightLevel > 10000.f) m->maxFrameAverageLightLevel = 0.f;
+    if (disp_max > 0.f) {
+        m->maxLuminance = disp_max;
+        if (m->maxContentLightLevel > disp_max) m->maxContentLightLevel = disp_max;
+        if (m->maxFrameAverageLightLevel > disp_max) m->maxFrameAverageLightLevel = disp_max;
+    }
+    if (disp_min > 0.f && disp_min < 1.f) m->minLuminance = disp_min;
+    if (m->minLuminance >= m->maxLuminance) m->minLuminance = 0.0001f;
+}
+
 static int32_t vk_custom_SetHdrMetadataEXT(SeCpu *c, void *ctx) {
     PFN_vkSetHdrMetadataEXT fn = (PFN_vkSetHdrMetadataEXT)ctx;
     VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
     uint32_t n = (uint32_t)SYSV_ARG1(c);
     const VkSwapchainKHR *scs = (const VkSwapchainKHR *)(uintptr_t)SYSV_ARG2(c);
     const VkHdrMetadataEXT *md = (const VkHdrMetadataEXT *)(uintptr_t)SYSV_ARG3(c);
+    const char *mode = getenv("BG3_HDR_META");
+    if (!mode || !mode[0]) mode = "auto";
+    float disp_max = vk_env_float("BG3_DISPLAY_MAX_NITS");
+    float disp_min = vk_env_float("BG3_DISPLAY_MIN_NITS");
+
     static float last_max = -1.f, last_min = -1.f, last_cll = -1.f, last_fall = -1.f;
     static unsigned calls = 0;
     calls++;
+
+    VkHdrMetadataEXT fixed[8];
+    const VkHdrMetadataEXT *send = md;
+    if (md && n > 0 && n <= 8 && strcmp(mode, "auto") == 0) {
+        for (uint32_t i = 0; i < n; i++) {
+            fixed[i] = md[i];
+            fixed[i].pNext = NULL;
+            vk_hdr_fix_metadata(&fixed[i], disp_max, disp_min);
+        }
+        send = fixed;
+    }
+
     if (md && n > 0 &&
         (md->maxLuminance != last_max || md->minLuminance != last_min ||
          md->maxContentLightLevel != last_cll || md->maxFrameAverageLightLevel != last_fall)) {
         last_max = md->maxLuminance; last_min = md->minLuminance;
         last_cll = md->maxContentLightLevel; last_fall = md->maxFrameAverageLightLevel;
-        vk_hdr_note("SetHdrMetadata#%u maxLum=%.1f minLum=%.4f maxCLL=%.1f maxFALL=%.1f "
+        vk_hdr_note("SetHdrMetadata#%u game: maxLum=%.1f minLum=%.4f maxCLL=%.1f maxFALL=%.1f "
                     "R=(%.3f,%.3f) G=(%.3f,%.3f) B=(%.3f,%.3f) W=(%.4f,%.4f)",
                     calls, md->maxLuminance, md->minLuminance,
                     md->maxContentLightLevel, md->maxFrameAverageLightLevel,
@@ -4544,8 +4592,15 @@ static int32_t vk_custom_SetHdrMetadataEXT(SeCpu *c, void *ctx) {
                     md->displayPrimaryGreen.x, md->displayPrimaryGreen.y,
                     md->displayPrimaryBlue.x, md->displayPrimaryBlue.y,
                     md->whitePoint.x, md->whitePoint.y);
+        if (strcmp(mode, "off") == 0)
+            vk_hdr_note("SetHdrMetadata mode=off: not sent (panel max=%.1f min=%.4f)", disp_max, disp_min);
+        else
+            vk_hdr_note("SetHdrMetadata mode=%s sent: maxLum=%.1f minLum=%.4f maxCLL=%.1f maxFALL=%.1f "
+                        "(panel max=%.1f min=%.4f)", mode,
+                        send->maxLuminance, send->minLuminance,
+                        send->maxContentLightLevel, send->maxFrameAverageLightLevel, disp_max, disp_min);
     }
-    if (fn) fn(dev, n, scs, md);
+    if (fn && strcmp(mode, "off") != 0) fn(dev, n, scs, send);
     return sysv_ret_void(c);
 }
 

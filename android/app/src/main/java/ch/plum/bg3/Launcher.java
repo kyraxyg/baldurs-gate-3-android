@@ -38,6 +38,7 @@ public class Launcher extends Activity {
     public static final String PREF_RES_MODE = "res_mode"; // 0=720p, 1=900p, 2=1080p
     public static final String PREF_ASPECT_MODE = "aspect_mode"; // 0=native_fullscreen, 1=stretch_16_9, 2=fit_16_9
     public static final String PREF_PERF_PRESET = "perf_preset"; // 0=60fps, 1=balanced, 2=custom, 3=native_no_fsr
+    public static final String PREF_HDR_META = "hdr_meta"; // int: 0=auto (fix units, use panel peak), 1=game values, 2=off
     public static final String PREF_SWAP_RB = "swap_rb"; // boolean: fix blue tint (R<->B channel swap on Turnip/Android 13)
     public static final String PREF_PAD_MODE = "pad_mode"; // 0=Auto, 1=Always On, 2=Off
     public static final String PREF_TOUCH_MOUSE = "touch_mouse"; // boolean: screen taps send mouse events (default true)
@@ -389,6 +390,12 @@ public class Launcher extends Activity {
         LinearLayout t = card(R.string.card_color_fix, R.string.card_color_fix_hint);
         t.addView(switchRow(getString(R.string.swap_rb_label), prefs.getBoolean(PREF_SWAP_RB, false),
                 on -> prefs.edit().putBoolean(PREF_SWAP_RB, on).apply()));
+
+        LinearLayout h = card(R.string.card_hdr, R.string.card_hdr_hint);
+        h.addView(segmented(new String[] {
+                        getString(R.string.hdr_auto), getString(R.string.hdr_game), getString(R.string.hdr_off) },
+                Math.max(0, Math.min(2, prefs.getInt(PREF_HDR_META, 0))),
+                i -> prefs.edit().putInt(PREF_HDR_META, i).apply()));
     }
 
     // ---------------------------------------------------------------------------------------
@@ -781,6 +788,7 @@ public class Launcher extends Activity {
         sb.append("Settings: res=").append(resStr).append(" | aspect=").append(aspectStr)
                 .append(" | preset=").append(presetStr)
                 .append(" | swap_rb=").append(swapRb ? "on" : "off")
+                .append(" | hdr_meta=").append(new String[] {"auto", "game", "off"}[Math.max(0, Math.min(2, prefs.getInt(PREF_HDR_META, 0)))])
                 .append(" | fast_shadows=off")
                 .append(" | touch_mouse=").append(touchMouse ? "on" : "off")
                 .append(" | debug=").append(DebugBundle.isEnabled(this) ? "on" : "off").append('\n');

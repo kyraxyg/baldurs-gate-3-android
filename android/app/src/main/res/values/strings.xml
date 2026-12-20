@@ -91,6 +91,11 @@
     <string name="card_color_fix">Colour fix</string>
     <string name="card_color_fix_hint">Turn on only if the whole picture looks blue (some Turnip / Android 13 devices).</string>
     <string name="swap_rb_label">Blue tint fix (R↔B)</string>
+    <string name="card_hdr">HDR brightness data</string>
+    <string name="card_hdr_hint">Only matters when HDR is on in the game. Auto fixes the game\'s brightness values (and uses the screen\'s real peak brightness) so the HDR calibration and highlights work. Off: Android picks the brightness range itself.</string>
+    <string name="hdr_auto">Auto</string>
+    <string name="hdr_game">Game values</string>
+    <string name="hdr_off">Off</string>
     <string name="card_touch_pad">On-screen controller</string>
     <string name="card_touch_pad_hint">Auto hides it as soon as a real gamepad is used. The layout can be edited in game.</string>
     <string name="pad_mode_auto">Auto</string>

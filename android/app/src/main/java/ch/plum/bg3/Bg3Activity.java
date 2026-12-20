@@ -62,6 +62,18 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         boolean debug = DebugBundle.isEnabled(this);
         nativeSetEnv("BG3_DEBUG", debug ? "1" : "0");
         if (debug) DebugBundle.startLogcatCapture(this);
+        int hdrMeta = prefs.getInt(Launcher.PREF_HDR_META, 0);
+        nativeSetEnv("BG3_HDR_META", hdrMeta == 1 ? "game" : hdrMeta == 2 ? "off" : "auto");
+        float hdrMax = 0f, hdrMin = 0f;
+        try {
+            android.view.Display.HdrCapabilities hc = getWindowManager().getDefaultDisplay().getHdrCapabilities();
+            if (hc != null) {
+                hdrMax = hc.getDesiredMaxLuminance();
+                hdrMin = hc.getDesiredMinLuminance();
+            }
+        } catch (Throwable ignored) { }
+        nativeSetEnv("BG3_DISPLAY_MAX_NITS", hdrMax > 0f ? Float.toString(hdrMax) : "");
+        nativeSetEnv("BG3_DISPLAY_MIN_NITS", hdrMin > 0f ? Float.toString(hdrMin) : "");
         if ("custom".equals(drvMode) && drvMgr.hasInstalled()) {
             nativeSetEnv("BG3_VK_DRIVER_DIR", drvMgr.getDir());
             nativeSetEnv("BG3_VK_DRIVER_LIB", drvMgr.getLib());

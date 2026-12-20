@@ -2,6 +2,12 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.6] - 2026-12-20
+
+### Fixed (HDR calibration / highlights)
+- **BG3 sent HDR metadata in the wrong unit.** It passes SMPTE ST 2086 raw values (`maxLuminance=10000000`, `minLuminance=1`, in 0.0001 cd/m²), but Vulkan expects nits. Android therefore told the display the content peaks at 10,000,000 nits, and the tone mapper squeezed every highlight above paper white into one level: the HDR calibration emblem vanished after one slider step. The metadata is now converted (1000 nits / 0.0001 nits), and when the panel reports its HDR peak (`Display.HdrCapabilities`) that peak is used, so Android adds no extra tone mapping and the in-game calibration decides the clip point.
+- New **Graphics → HDR brightness data** option: *Auto* (fix, default), *Game values* (unchanged, old behaviour), *Off* (send no metadata, Android chooses). The setting and the values sent are written to the `[HDR]` log lines.
+
 ## [0.3.5] - 2026-12-20
 
 ### Added (HDR diagnostics)
