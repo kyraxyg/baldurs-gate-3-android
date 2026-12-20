@@ -279,6 +279,12 @@ void bg3_android_audio_init(int sample_rate, int channels);
 void bg3_android_audio_write(const float *interleaved, int frames);
 uint32_t bg3_android_audio_writable_frames(void);
 uint32_t bg3_android_audio_underruns(void);
+uint32_t bg3_android_audio_queued_frames(void);
+uint32_t bg3_android_audio_latency_frames(void);
+uint64_t bg3_android_audio_written_frames(void);
+uint64_t bg3_android_audio_played_frames(void);
+int bg3_android_audio_rate(void);
+void bg3_android_audio_flush(void);
 void bg3_android_audio_shutdown(void);
 void bg3_android_clear_crash_log(void);
 

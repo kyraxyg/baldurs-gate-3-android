@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 
 #ifdef __ANDROID__
@@ -543,6 +544,9 @@ static int32_t shim_pa_stream_flush(SeCpu *c) {
     Bg3PaStream *s = (Bg3PaStream *)(uintptr_t)SYSV_ARG0(c);
     uint64_t cb = SYSV_ARG1(c);
     uint64_t ud = SYSV_ARG2(c);
+    /* Real PulseAudio drops the queued data; stale audio would otherwise keep playing. */
+    bg3_android_audio_flush();
+    if (bg3_dbg_enabled()) bg3_dbg_note("pa_stream_flush");
     if (cb) bg3_call_guest(c, cb, (uint64_t)(uintptr_t)s, 1, ud, 0, 0, 0);
     return sysv_ret(c, (uint64_t)(uintptr_t)make_done_op());
 }
@@ -638,6 +642,92 @@ static int32_t shim_pa_stream_write(SeCpu *c) {
     return sysv_ret(c, 0);
 }
 
+/* ---------------------------------------------------------------------------
+ * Timing queries. Without them Wwise cannot tell how far behind the speaker its
+ * written audio is (ring queue + device buffer), so it cannot compensate.
+ * ------------------------------------------------------------------------- */
+typedef struct PaTimingInfo {          /* x86-64 pa_timing_info, 104 bytes */
+    int64_t ts_sec;                    /* +0  struct timeval timestamp */
+    int64_t ts_usec;                   /* +8 */
+    int32_t synchronized_clocks;       /* +16 */
+    int32_t _pad0;
+    uint64_t sink_usec;                /* +24 */
+    uint64_t source_usec;              /* +32 */
+    uint64_t transport_usec;           /* +40 */
+    int32_t playing;                   /* +48 */
+    int32_t write_index_corrupt;       /* +52 */
+    int64_t write_index;               /* +56 */
+    int32_t read_index_corrupt;        /* +64 */
+    int32_t _pad1;
+    int64_t read_index;                /* +72 */
+    uint64_t configured_sink_usec;     /* +80 */
+    uint64_t configured_source_usec;   /* +88 */
+    uint64_t since_underrun;           /* +96 */
+} PaTimingInfo;
+_Static_assert(sizeof(PaTimingInfo) == 104, "pa_timing_info size");
+_Static_assert(__builtin_offsetof(PaTimingInfo, write_index) == 56, "pa_timing_info.write_index");
+_Static_assert(__builtin_offsetof(PaTimingInfo, read_index) == 72, "pa_timing_info.read_index");
+
+static uint64_t frames_to_usec(uint64_t frames) {
+    int rate = bg3_android_audio_rate();
+    if (rate <= 0) rate = 48000;
+    return frames * 1000000ULL / (uint64_t)rate;
+}
+
+/* int pa_stream_get_latency(pa_stream *s, pa_usec_t *r_usec, int *negative) */
+static int32_t shim_pa_stream_get_latency(SeCpu *c) {
+    uint64_t *r_usec = (uint64_t *)(uintptr_t)SYSV_ARG1(c);
+    int *negative = (int *)(uintptr_t)SYSV_ARG2(c);
+    if (r_usec) *r_usec = frames_to_usec(bg3_android_audio_latency_frames());
+    if (negative) *negative = 0;
+    return sysv_ret(c, 0);
+}
+/* int pa_stream_get_time(pa_stream *s, pa_usec_t *r_usec): position of what is being heard. */
+static int32_t shim_pa_stream_get_time(SeCpu *c) {
+    uint64_t *r_usec = (uint64_t *)(uintptr_t)SYSV_ARG1(c);
+    uint64_t written = bg3_android_audio_written_frames();
+    uint64_t lat = bg3_android_audio_latency_frames();
+    if (r_usec) *r_usec = frames_to_usec(written > lat ? written - lat : 0);
+    return sysv_ret(c, 0);
+}
+/* pa_operation *pa_stream_update_timing_info(pa_stream *s, pa_stream_success_cb_t cb, void *ud) */
+static int32_t shim_pa_stream_update_timing_info(SeCpu *c) {
+    Bg3PaStream *s = (Bg3PaStream *)(uintptr_t)SYSV_ARG0(c);
+    uint64_t cb = SYSV_ARG1(c);
+    uint64_t ud = SYSV_ARG2(c);
+    if (cb) bg3_call_guest(c, cb, (uint64_t)(uintptr_t)s, 1, ud, 0, 0, 0);
+    return sysv_ret(c, (uint64_t)(uintptr_t)make_done_op());
+}
+/* const pa_timing_info *pa_stream_get_timing_info(pa_stream *s) */
+static int32_t shim_pa_stream_get_timing_info(SeCpu *c) {
+    Bg3PaStream *s = (Bg3PaStream *)(uintptr_t)SYSV_ARG0(c);
+    static __thread PaTimingInfo ti;
+    memset(&ti, 0, sizeof(ti));
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ti.ts_sec = tv.tv_sec;
+    ti.ts_usec = tv.tv_usec;
+    ti.synchronized_clocks = 1;
+    uint32_t queued = bg3_android_audio_queued_frames();
+    uint32_t lat = bg3_android_audio_latency_frames();
+    ti.sink_usec = frames_to_usec(lat > queued ? lat - queued : 0);
+    ti.playing = (s && !s->corked) ? 1 : 0;
+    uint64_t bpf = (s && s->bytes_per_frame) ? s->bytes_per_frame : 8;
+    uint64_t written = bg3_android_audio_written_frames();
+    ti.write_index = (int64_t)(written * bpf);
+    ti.read_index = (int64_t)((written > queued ? written - queued : 0) * bpf);
+    ti.configured_sink_usec = ti.sink_usec;
+    return sysv_ret(c, (uint64_t)(uintptr_t)&ti);
+}
+static int32_t shim_pa_stream_trigger(SeCpu *c) {
+    Bg3PaStream *s = (Bg3PaStream *)(uintptr_t)SYSV_ARG0(c);
+    uint64_t cb = SYSV_ARG1(c);
+    uint64_t ud = SYSV_ARG2(c);
+    if (cb) bg3_call_guest(c, cb, (uint64_t)(uintptr_t)s, 1, ud, 0, 0, 0);
+    return sysv_ret(c, (uint64_t)(uintptr_t)make_done_op());
+}
+static int32_t shim_pa_stream_set_cb_noop(SeCpu *c) { return sysv_ret_void(c); }
+
 typedef struct PaSymEntry {
     const char *name;
     Bg3HostHandler fn;
@@ -689,6 +779,15 @@ static const PaSymEntry k_pa_syms[] = {
     { "pa_stream_begin_write", shim_pa_stream_begin_write },
     { "pa_stream_cancel_write", shim_pa_stream_cancel_write },
     { "pa_stream_write", shim_pa_stream_write },
+    { "pa_stream_get_latency", shim_pa_stream_get_latency },
+    { "pa_stream_get_time", shim_pa_stream_get_time },
+    { "pa_stream_update_timing_info", shim_pa_stream_update_timing_info },
+    { "pa_stream_get_timing_info", shim_pa_stream_get_timing_info },
+    { "pa_stream_trigger", shim_pa_stream_trigger },
+    { "pa_stream_set_latency_update_callback", shim_pa_stream_set_cb_noop },
+    { "pa_stream_set_started_callback", shim_pa_stream_set_cb_noop },
+    { "pa_stream_set_moved_callback", shim_pa_stream_set_cb_noop },
+    { "pa_stream_set_suspended_callback", shim_pa_stream_set_cb_noop },
     { NULL, NULL }
 };
 
@@ -704,5 +803,10 @@ uint64_t bg3_pulse_dlsym(const char *name) {
         }
     }
     LOGW("Unmapped libpulse symbol: %s", name);
+    if (bg3_dbg_enabled()) {
+        char l[160];
+        snprintf(l, sizeof(l), "Unmapped libpulse symbol requested: %s", name);
+        bg3_dbg_note(l);
+    }
     return 0;
 }

@@ -155,6 +155,14 @@ static uint32_t g_audio_target_frames = 4096;
 static AAudioStream *g_audio_stream = NULL;
 static pthread_mutex_t g_audio_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_uint g_audio_underruns = 0;
+/* Audio/video sync bookkeeping (all in frames at g_audio_sample_rate). */
+static atomic_ullong g_audio_written_total = 0;  /* accepted from the game */
+static atomic_ullong g_audio_played_total = 0;   /* real samples handed to AAudio */
+static atomic_ullong g_audio_silence_total = 0;  /* zeros inserted on underrun */
+static atomic_ullong g_audio_dropped_total = 0;  /* game samples that had to be discarded */
+static atomic_uint g_audio_extra_frames = 0;     /* adaptive headroom grown on underruns */
+static atomic_int g_audio_flush_req = 0;
+static int32_t g_audio_dev_buffer_frames = 0;
 
 static aaudio_data_callback_result_t aaudio_cb(AAudioStream *stream, void *userdata,
                                                void *audioData, int32_t numFrames) {
@@ -172,6 +180,11 @@ static aaudio_data_callback_result_t aaudio_cb(AAudioStream *stream, void *userd
     }
     uint32_t w = atomic_load_explicit(&g_ring_w, memory_order_acquire);
     uint32_t r = atomic_load_explicit(&g_ring_r, memory_order_relaxed);
+    if (atomic_exchange_explicit(&g_audio_flush_req, 0, memory_order_acq_rel)) {
+        /* pa_stream_flush(): drop everything queued (done here, the only writer of g_ring_r). */
+        r = w;
+        atomic_store_explicit(&g_ring_r, r, memory_order_release);
+    }
     uint32_t avail = w - r;
 
     if (!atomic_load_explicit(&g_audio_primed, memory_order_relaxed)) {
@@ -185,8 +198,14 @@ static aaudio_data_callback_result_t aaudio_cb(AAudioStream *stream, void *userd
     uint32_t to_read = (uint32_t)numFrames;
     if (avail < to_read) {
         atomic_fetch_add_explicit(&g_audio_underruns, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&g_audio_silence_total, (uint64_t)(to_read - avail), memory_order_relaxed);
+        /* Grow the queue target a little after each underrun (up to +8192 frames, ~170 ms) so
+         * heavy scenes such as cinematics stop starving the device. */
+        uint32_t extra = atomic_load_explicit(&g_audio_extra_frames, memory_order_relaxed);
+        if (extra < 8192) atomic_store_explicit(&g_audio_extra_frames, extra + 512, memory_order_relaxed);
         to_read = avail;
     }
+    atomic_fetch_add_explicit(&g_audio_played_total, (uint64_t)to_read, memory_order_relaxed);
     for (uint32_t i = 0; i < to_read; i++) {
         uint32_t idx = (r + i) & AUDIO_RING_MASK;
         out[i * 2 + 0] = g_audio_ring[idx * 2 + 0];
@@ -227,6 +246,10 @@ static void bg3_android_audio_open_locked(int sample_rate) {
     int32_t burst = AAudioStream_getFramesPerBurst(g_audio_stream);
     int32_t dev_frames = AAudioStream_getBufferSizeInFrames(g_audio_stream);
     if (burst > 0) AAudioStream_setBufferSizeInFrames(g_audio_stream, burst * 4);
+    g_audio_dev_buffer_frames = AAudioStream_getBufferSizeInFrames(g_audio_stream);
+    if (AAudioStream_getSampleRate(g_audio_stream) != sample_rate) {
+        LOGW("AAudio opened at %d Hz instead of %d Hz", AAudioStream_getSampleRate(g_audio_stream), sample_rate);
+    }
     uint32_t adaptive = (uint32_t)(dev_frames > 0 ? dev_frames * 3 : 4096);
     g_audio_target_frames = adaptive > 4096 ? adaptive : 4096;
     if (!atomic_load_explicit(&g_audio_paused, memory_order_acquire)) {
@@ -267,23 +290,69 @@ static void bg3_android_audio_set_paused(int paused) {
     pthread_mutex_unlock(&g_audio_lock);
 }
 
+/* Accepts every sample the game renders. The previous version silently discarded whatever did
+ * not fit under a ~250 ms cap: each discarded chunk made the audible audio jump ahead of the
+ * game's audio clock, so the picture fell further and further behind the voices in cinematics.
+ * Queue length is now limited by back-pressure instead (pa_stream_writable_size reports 0 when
+ * the soft target is reached, and a write past the hard ring limit waits for the device). */
 void bg3_android_audio_write(const float *interleaved, int frames) {
     if (!interleaved || frames <= 0) return;
-    if (atomic_load_explicit(&g_audio_paused, memory_order_acquire)) return;
-    uint32_t w = atomic_load_explicit(&g_ring_w, memory_order_relaxed);
-    uint32_t r = atomic_load_explicit(&g_ring_r, memory_order_acquire);
-    uint32_t used = w - r;
-    /* Cap queue latency gently to ~250ms so audio never drifts behind video. */
-    uint32_t max_q = 12288;
-    if (used >= max_q) return;
-    uint32_t space = max_q - used;
-    uint32_t n = (uint32_t)frames < space ? (uint32_t)frames : space;
-    for (uint32_t i = 0; i < n; i++) {
-        uint32_t idx = (w + i) & AUDIO_RING_MASK;
-        g_audio_ring[idx * 2 + 0] = interleaved[i * 2 + 0];
-        g_audio_ring[idx * 2 + 1] = interleaved[i * 2 + 1];
+    const uint32_t hard_cap = AUDIO_RING_FRAMES - 2048;
+    uint32_t done = 0;
+    int waited_ms = 0;
+    while (done < (uint32_t)frames) {
+        if (atomic_load_explicit(&g_audio_paused, memory_order_acquire)) return; /* app in background */
+        uint32_t w = atomic_load_explicit(&g_ring_w, memory_order_relaxed);
+        uint32_t r = atomic_load_explicit(&g_ring_r, memory_order_acquire);
+        uint32_t used = w - r;
+        uint32_t space = used < hard_cap ? hard_cap - used : 0;
+        if (space == 0) {
+            if (waited_ms >= 400 || !g_audio_stream) {
+                uint32_t lost = (uint32_t)frames - done;
+                atomic_fetch_add_explicit(&g_audio_dropped_total, lost, memory_order_relaxed);
+                return;
+            }
+            struct timespec req = { 0, 2000000L };
+            nanosleep(&req, NULL);
+            waited_ms += 2;
+            continue;
+        }
+        uint32_t n = ((uint32_t)frames - done) < space ? ((uint32_t)frames - done) : space;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t idx = (w + i) & AUDIO_RING_MASK;
+            g_audio_ring[idx * 2 + 0] = interleaved[(done + i) * 2 + 0];
+            g_audio_ring[idx * 2 + 1] = interleaved[(done + i) * 2 + 1];
+        }
+        atomic_store_explicit(&g_ring_w, w + n, memory_order_release);
+        atomic_fetch_add_explicit(&g_audio_written_total, n, memory_order_relaxed);
+        done += n;
     }
-    atomic_store_explicit(&g_ring_w, w + n, memory_order_release);
+}
+
+uint32_t bg3_android_audio_queued_frames(void) {
+    uint32_t w = atomic_load_explicit(&g_ring_w, memory_order_acquire);
+    uint32_t r = atomic_load_explicit(&g_ring_r, memory_order_acquire);
+    return w - r;
+}
+
+/* Frames between "written by the game" and "heard": ring queue + the device's own buffer. */
+uint32_t bg3_android_audio_latency_frames(void) {
+    int32_t dev = g_audio_dev_buffer_frames > 0 ? g_audio_dev_buffer_frames : 0;
+    return bg3_android_audio_queued_frames() + (uint32_t)dev;
+}
+
+uint64_t bg3_android_audio_written_frames(void) {
+    return atomic_load_explicit(&g_audio_written_total, memory_order_relaxed);
+}
+
+uint64_t bg3_android_audio_played_frames(void) {
+    return atomic_load_explicit(&g_audio_played_total, memory_order_relaxed);
+}
+
+int bg3_android_audio_rate(void) { return g_audio_sample_rate; }
+
+void bg3_android_audio_flush(void) {
+    atomic_store_explicit(&g_audio_flush_req, 1, memory_order_release);
 }
 
 uint32_t bg3_android_audio_writable_frames(void) {
@@ -292,9 +361,10 @@ uint32_t bg3_android_audio_writable_frames(void) {
     uint32_t r = atomic_load_explicit(&g_ring_r, memory_order_acquire);
     uint32_t used = w - r;
     /* Keep ring target around 8192 frames (~170ms at 48 kHz) for smooth playback across level loads. */
-    uint32_t cap = g_audio_target_frames + 4096;
+    uint32_t cap = g_audio_target_frames + 4096
+            + atomic_load_explicit(&g_audio_extra_frames, memory_order_relaxed);
     if (cap < 8192) cap = 8192;
-    if (cap > 12288) cap = 12288;
+    if (cap > 20480) cap = 20480;
     return (used < cap) ? (cap - used) : 0;
 }
 
@@ -429,12 +499,27 @@ static void *bg3_debug_watchdog(void *unused) {
         bg3_android_get_surface_size(&sw, &sh);
         char line[256];
         snprintf(line, sizeof(line),
-                 "[dbg] t=%.0fs frames=%llu (+%llu) stalled=%.0fs surface=%dx%d paused=%d threads=%d rss=%ldMB memavail=%ldMB",
-                 now, (unsigned long long)fr, (unsigned long long)(fr - last_frames),
+                 "[dbg] t=%.0fs frames=%llu fps=%.1f stalled=%.0fs surface=%dx%d paused=%d threads=%d rss=%ldMB memavail=%ldMB",
+                 now, (unsigned long long)fr, (double)(fr - last_frames) / 5.0,
                  now - last_change, sw, sh, g_surface_paused, count_threads(),
                  read_self_rss_mb(), read_mem_available_mb());
         append_runtime_log(line);
         LOGI("%s", line);
+        {
+            double rate = g_audio_sample_rate > 0 ? (double)g_audio_sample_rate : 48000.0;
+            char al[256];
+            snprintf(al, sizeof(al),
+                     "[dbg] audio: queued=%.0fms latency=%.0fms underruns=%u silence=%.0fms dropped=%.0fms extra=%ums played=%.1fs written=%.1fs",
+                     bg3_android_audio_queued_frames() * 1000.0 / rate,
+                     bg3_android_audio_latency_frames() * 1000.0 / rate,
+                     bg3_android_audio_underruns(),
+                     atomic_load(&g_audio_silence_total) * 1000.0 / rate,
+                     atomic_load(&g_audio_dropped_total) * 1000.0 / rate,
+                     (unsigned)(atomic_load(&g_audio_extra_frames) * 1000u / (unsigned)rate),
+                     bg3_android_audio_played_frames() / rate,
+                     bg3_android_audio_written_frames() / rate);
+            append_runtime_log(al);
+        }
         last_frames = fr;
     }
     return NULL;

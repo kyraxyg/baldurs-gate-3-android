@@ -2,6 +2,17 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.4] - 2026-12-20
+
+### Fixed (audio/video drift in cinematics)
+- **Audio samples were silently discarded** when the AAudio ring held more than ~250 ms: each discarded chunk made the audible audio jump ahead of the game's audio clock, so the picture fell further and further behind the voices. Every sample is now kept; queue length is limited by back-pressure (`pa_stream_writable_size`), and a write past the hard ring limit waits for the device (up to 400 ms) before anything is dropped. Drops are counted.
+- **`pa_stream_flush` now really drops queued audio** instead of letting stale audio keep playing.
+- **Latency is reported to Wwise:** `pa_stream_get_latency`, `pa_stream_get_time`, `pa_stream_get_timing_info`, `pa_stream_update_timing_info`, `pa_stream_trigger` and the latency/started/moved/suspended callbacks are implemented (previously `dlsym` returned NULL).
+- **Underruns grow the queue target adaptively** (+512 frames per underrun, up to +8192) so heavy scenes stop starving the device.
+
+### Added
+- Debug heartbeat now logs `fps` and an audio line every 5 s: queued/latency ms, underruns, inserted silence, dropped audio, adaptive headroom, played vs written seconds. Unmapped libpulse symbols and `pa_stream_flush` calls go to `debug_events.log`.
+
 ## [0.3.3] - 2026-12-19
 
 ### Fixed

@@ -22,6 +22,12 @@ void bg3_android_audio_write(const float *interleaved, int frames) {
     (void)interleaved; (void)frames;
 }
 void bg3_android_audio_shutdown(void) {}
+uint32_t bg3_android_audio_queued_frames(void) { return 0; }
+uint32_t bg3_android_audio_latency_frames(void) { return 0; }
+uint64_t bg3_android_audio_written_frames(void) { return 0; }
+uint64_t bg3_android_audio_played_frames(void) { return 0; }
+int bg3_android_audio_rate(void) { return 48000; }
+void bg3_android_audio_flush(void) {}
 
 static void crash_handler(int sig, siginfo_t *si, void *uctx) {
     ucontext_t *uc = (ucontext_t *)uctx;
