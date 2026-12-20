@@ -2,6 +2,12 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.5] - 2026-12-20
+
+### Added (HDR diagnostics)
+- **HDR logging in the Vulkan bridge** (logcat, and `debug_events.log` in debug mode, tagged `[HDR]`): every surface format the driver offers together with its colour space, the format and colour space BG3 picks for its swapchain (marked HDR or SDR output), and each `vkSetHdrMetadataEXT` call with its luminance values (peak, minimum, MaxCLL, MaxFALL), which BG3 derives from its HDR calibration sliders. This tells whether the HDR image really reaches Android as PQ/BT.2020, or is clipped at SDR white in an SDR swapchain (the symptom: the calibration emblem disappears after one slider step).
+- `vkSetHdrMetadataEXT` is now an explicit pass-through shim.
+
 ## [0.3.4] - 2026-12-20
 
 ### Fixed (audio/video drift in cinematics)

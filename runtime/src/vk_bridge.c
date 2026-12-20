@@ -2,6 +2,7 @@
 #include "bg3_cpu.h"
 
 #include <dlfcn.h>
+#include <stdarg.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -4248,6 +4249,65 @@ static int vk_is_rgba_fmt(VkFormat f) {
     return f == VK_FORMAT_R8G8B8A8_UNORM || f == VK_FORMAT_R8G8B8A8_SRGB;
 }
 
+/* ---- HDR diagnostics: log what the surface offers, what BG3 picks and the
+ * HDR metadata it sends, so a debug bundle shows whether HDR output really
+ * reaches SurfaceFlinger (PQ/BT.2020) or is clipped in an SDR swapchain. ---- */
+static const char *vk_cs_name(VkColorSpaceKHR cs) {
+    switch ((int)cs) {
+    case 0: return "SRGB_NONLINEAR";
+    case 1000104001: return "DISPLAY_P3_NONLINEAR";
+    case 1000104002: return "EXTENDED_SRGB_LINEAR";
+    case 1000104003: return "DISPLAY_P3_LINEAR";
+    case 1000104004: return "DCI_P3_NONLINEAR";
+    case 1000104005: return "BT709_LINEAR";
+    case 1000104006: return "BT709_NONLINEAR";
+    case 1000104007: return "BT2020_LINEAR";
+    case 1000104008: return "HDR10_ST2084";
+    case 1000104009: return "DOLBYVISION";
+    case 1000104010: return "HDR10_HLG";
+    case 1000104011: return "ADOBERGB_LINEAR";
+    case 1000104012: return "ADOBERGB_NONLINEAR";
+    case 1000104013: return "PASS_THROUGH";
+    case 1000104014: return "EXTENDED_SRGB_NONLINEAR";
+    default: return "?";
+    }
+}
+
+static int vk_cs_is_hdr(VkColorSpaceKHR cs) {
+    return (int)cs == 1000104002 || (int)cs == 1000104008 || (int)cs == 1000104010 ||
+           (int)cs == 1000104007 || (int)cs == 1000104009;
+}
+
+static void vk_hdr_note(const char *fmt, ...) {
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    LOGI("[HDR] %s", line);
+    if (bg3_dbg_enabled()) {
+        char l2[1100];
+        snprintf(l2, sizeof(l2), "[HDR] %s", line);
+        bg3_dbg_note(l2);
+    }
+}
+
+static void vk_hdr_log_formats(const char *tag, const VkSurfaceFormatKHR *raw, uint32_t total,
+                               const VkSurfaceFormatKHR *exp, uint32_t ecount) {
+    char rbuf[900] = "", ebuf[900] = "";
+    size_t rp = 0, ep = 0;
+    int hdr = 0;
+    for (uint32_t i = 0; i < total && rp + 48 < sizeof(rbuf); i++) {
+        if (vk_cs_is_hdr(raw[i].colorSpace)) hdr = 1;
+        rp += (size_t)snprintf(rbuf + rp, sizeof(rbuf) - rp, "%s%d/%s", i ? "," : "",
+                               (int)raw[i].format, vk_cs_name(raw[i].colorSpace));
+    }
+    for (uint32_t i = 0; i < ecount && ep + 48 < sizeof(ebuf); i++)
+        ep += (size_t)snprintf(ebuf + ep, sizeof(ebuf) - ep, "%s%d/%s", i ? "," : "",
+                               (int)exp[i].format, vk_cs_name(exp[i].colorSpace));
+    vk_hdr_note("%s driver=[%s] exposed=[%s] hdr_colorspace_offered=%d", tag, rbuf, ebuf, hdr);
+}
+
 static int vk_is_bgra_fmt(VkFormat f) {
     return f == VK_FORMAT_B8G8R8A8_UNORM || f == VK_FORMAT_B8G8R8A8_SRGB;
 }
@@ -4295,6 +4355,7 @@ static int32_t vk_custom_GetPhysicalDeviceSurfaceFormatsKHR(SeCpu *c, void *ctx)
             for (uint32_t i = 0; i < fcount && fp + 16 < sizeof(fbuf); i++)
                 fp += (size_t)snprintf(fbuf + fp, sizeof(fbuf) - fp, "%s%d", i ? "," : "", (int)filtered[i].format);
             LOGI("SurfaceFormatsKHR raw=[%s] -> exposed=[%s] (has_rgba=%d)", rbuf, fbuf, has_rgba);
+            vk_hdr_log_formats("SurfaceFormats", raw, total, filtered, fcount);
         }
         if (!pFormats) {
             *pCount = fcount;
@@ -4347,6 +4408,14 @@ static int32_t vk_custom_GetPhysicalDeviceSurfaceFormats2KHR(SeCpu *c, void *ctx
         if (fcount == 0) {
             memcpy(filtered, raw, total * sizeof(VkSurfaceFormat2KHR));
             fcount = total;
+        }
+        static int logged2 = 0;
+        if (!logged2 && pFormats != NULL) {
+            logged2 = 1;
+            VkSurfaceFormatKHR r1[64], f1[64];
+            for (uint32_t i = 0; i < total; i++) r1[i] = raw[i].surfaceFormat;
+            for (uint32_t i = 0; i < fcount; i++) f1[i] = filtered[i].surfaceFormat;
+            vk_hdr_log_formats("SurfaceFormats2", r1, total, f1, fcount);
         }
         if (!pFormats) {
             *pCount = fcount;
@@ -4440,10 +4509,44 @@ static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
          ci.imageExtent.width, ci.imageExtent.height, (int)ci.imageFormat,
          (int)ci.imageColorSpace, ci.minImageCount, (int)ci.presentMode,
          (unsigned)ci.imageUsage, r);
+    vk_hdr_note("swapchain %ux%u format=%d colorspace=%s (%d) -> %s, result=%d",
+                ci.imageExtent.width, ci.imageExtent.height, (int)ci.imageFormat,
+                vk_cs_name(ci.imageColorSpace), (int)ci.imageColorSpace,
+                vk_cs_is_hdr(ci.imageColorSpace) ? "HDR output" : "SDR output (HDR values above paper white clip)",
+                (int)r);
     if (r == VK_SUCCESS && vk_swap_rb_enabled() && out_sc && *out_sc) {
         vk_swaprb_init(dev, *out_sc, ci.imageFormat, ci.imageExtent.width, ci.imageExtent.height);
     }
     return sysv_ret(c, (uint64_t)(int64_t)r);
+}
+
+/* vkSetHdrMetadataEXT: pass through, logging the mastering/content light levels
+ * BG3 derives from its HDR calibration sliders (first call + every change). */
+static int32_t vk_custom_SetHdrMetadataEXT(SeCpu *c, void *ctx) {
+    PFN_vkSetHdrMetadataEXT fn = (PFN_vkSetHdrMetadataEXT)ctx;
+    VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
+    uint32_t n = (uint32_t)SYSV_ARG1(c);
+    const VkSwapchainKHR *scs = (const VkSwapchainKHR *)(uintptr_t)SYSV_ARG2(c);
+    const VkHdrMetadataEXT *md = (const VkHdrMetadataEXT *)(uintptr_t)SYSV_ARG3(c);
+    static float last_max = -1.f, last_min = -1.f, last_cll = -1.f, last_fall = -1.f;
+    static unsigned calls = 0;
+    calls++;
+    if (md && n > 0 &&
+        (md->maxLuminance != last_max || md->minLuminance != last_min ||
+         md->maxContentLightLevel != last_cll || md->maxFrameAverageLightLevel != last_fall)) {
+        last_max = md->maxLuminance; last_min = md->minLuminance;
+        last_cll = md->maxContentLightLevel; last_fall = md->maxFrameAverageLightLevel;
+        vk_hdr_note("SetHdrMetadata#%u maxLum=%.1f minLum=%.4f maxCLL=%.1f maxFALL=%.1f "
+                    "R=(%.3f,%.3f) G=(%.3f,%.3f) B=(%.3f,%.3f) W=(%.4f,%.4f)",
+                    calls, md->maxLuminance, md->minLuminance,
+                    md->maxContentLightLevel, md->maxFrameAverageLightLevel,
+                    md->displayPrimaryRed.x, md->displayPrimaryRed.y,
+                    md->displayPrimaryGreen.x, md->displayPrimaryGreen.y,
+                    md->displayPrimaryBlue.x, md->displayPrimaryBlue.y,
+                    md->whitePoint.x, md->whitePoint.y);
+    }
+    if (fn) fn(dev, n, scs, md);
+    return sysv_ret_void(c);
 }
 
 static int32_t vk_custom_DestroySwapchainKHR(SeCpu *c, void *ctx) {
@@ -5004,6 +5107,8 @@ static uint64_t wrap_vk_symbol(const char *name, void *host_fn) {
         va = bg3_register_trampoline_ctx(tname, vk_custom_CreateSwapchainKHR, host_fn);
     } else if (strcmp(name, "vkDestroySwapchainKHR") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_custom_DestroySwapchainKHR, host_fn);
+    } else if (strcmp(name, "vkSetHdrMetadataEXT") == 0) {
+        va = bg3_register_trampoline_ctx(tname, vk_custom_SetHdrMetadataEXT, host_fn);
     } else if (strcmp(name, "vkWaitSemaphores") == 0 ||
                strcmp(name, "vkWaitSemaphoresKHR") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_custom_WaitSemaphores, host_fn);
