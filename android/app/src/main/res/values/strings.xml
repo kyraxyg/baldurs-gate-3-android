@@ -96,6 +96,10 @@
     <string name="hdr_auto">Auto</string>
     <string name="hdr_game">Game values</string>
     <string name="hdr_off">Off</string>
+    <string name="hdr_peak_info">Screen HDR peak: %1$s nits · Game peak setting (HDRMaxNits): %2$s nits</string>
+    <string name="hdr_apply_peak">Set game peak to screen (%1$s nits)</string>
+    <string name="hdr_peak_applied">HDR peak brightness set to the screen\'s value. Takes effect on the next start.</string>
+    <string name="hdr_peak_no_settings">Start the game once first: its settings file does not exist yet.</string>
     <string name="card_touch_pad">On-screen controller</string>
     <string name="card_touch_pad_hint">Auto hides it as soon as a real gamepad is used. The layout can be edited in game.</string>
     <string name="pad_mode_auto">Auto</string>

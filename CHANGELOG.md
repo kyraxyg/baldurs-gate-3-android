@@ -2,6 +2,12 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.7] - 2026-12-20
+
+### Added (HDR peak from the panel)
+- **Graphics → HDR brightness data** now shows the screen's HDR peak as Android reports it and the game's `HDRMaxNits`, with a **"Set game peak to screen"** button that writes the panel's peak into `graphicSettings.lsx` (other entries kept; paper white lowered only if above half the peak). On the Odin 3 the panel reports ~782 nits while the game was set to 1400 nits, so highlights above the panel's limit were clipped.
+- `SaveManager` reads/writes graphic settings through shared helpers (`readEntries` / `writeEntries`).
+
 ## [0.3.6] - 2026-12-20
 
 ### Fixed (HDR calibration / highlights)

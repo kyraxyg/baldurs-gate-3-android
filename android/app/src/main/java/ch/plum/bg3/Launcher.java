@@ -396,6 +396,31 @@ public class Launcher extends Activity {
                         getString(R.string.hdr_auto), getString(R.string.hdr_game), getString(R.string.hdr_off) },
                 Math.max(0, Math.min(2, prefs.getInt(PREF_HDR_META, 0))),
                 i -> prefs.edit().putInt(PREF_HDR_META, i).apply()));
+        float panelPeak = displayHdrPeak();
+        float gamePeak = SaveManager.currentHdrPeak(this);
+        TextView info = text(getString(R.string.hdr_peak_info,
+                panelPeak > 0f ? String.valueOf(Math.round(panelPeak)) : "?",
+                gamePeak > 0f ? String.valueOf(Math.round(gamePeak)) : "?"), 13, C_TEXT);
+        info.setPadding(0, dp(6), 0, dp(4));
+        h.addView(info);
+        if (panelPeak > 0f) {
+            h.addView(buttonRow(button(getString(R.string.hdr_apply_peak, String.valueOf(Math.round(panelPeak))), false, v -> {
+                boolean ok = SaveManager.applyHdrPeak(this, panelPeak);
+                float now = SaveManager.currentHdrPeak(this);
+                info.setText(getString(R.string.hdr_peak_info, String.valueOf(Math.round(panelPeak)),
+                        now > 0f ? String.valueOf(Math.round(now)) : "?"));
+                setStatus(getString(ok ? R.string.hdr_peak_applied : R.string.hdr_peak_no_settings));
+            })));
+        }
+    }
+
+    /** The panel's HDR peak brightness in nits as Android reports it, or 0. */
+    private float displayHdrPeak() {
+        try {
+            android.view.Display.HdrCapabilities hc = getWindowManager().getDefaultDisplay().getHdrCapabilities();
+            if (hc != null && hc.getSupportedHdrTypes().length > 0) return hc.getDesiredMaxLuminance();
+        } catch (Throwable ignored) { }
+        return 0f;
     }
 
     // ---------------------------------------------------------------------------------------

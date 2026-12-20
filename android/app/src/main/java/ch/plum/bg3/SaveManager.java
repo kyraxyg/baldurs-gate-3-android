@@ -89,39 +89,7 @@ public final class SaveManager {
             md.mkdirs();
         }
 
-        // Preserve existing entries (MapKey -> [typeAttr, valueType, value])
-        LinkedHashMap<String, String[]> entries = new LinkedHashMap<>();
-        if (f.isFile() && f.length() < 1024 * 1024) {
-            try (FileInputStream in = new FileInputStream(f)) {
-                // InputStream.readAllBytes() needs API 33; minSdk is 29.
-                byte[] data = new byte[(int) f.length()];
-                int off = 0, rd;
-                while (off < data.length && (rd = in.read(data, off, data.length - off)) > 0) off += rd;
-                String xml = new String(data, 0, off, StandardCharsets.UTF_8);
-                Pattern nodePat = Pattern.compile(
-                        "<node\\s+id=\"ConfigEntry\"[^>]*>(.*?)</node>", Pattern.DOTALL);
-                Pattern attrPat = Pattern.compile(
-                        "<attribute\\s+id=\"([^\"]+)\"\\s+type=\"([^\"]+)\"\\s+value=\"([^\"]*)\"\\s*/>");
-                Matcher nm = nodePat.matcher(xml);
-                while (nm.find()) {
-                    String body = nm.group(1);
-                    String mapKey = null, typeVal = "0", valType = "int32", val = "0";
-                    Matcher am = attrPat.matcher(body);
-                    while (am.find()) {
-                        String id = am.group(1);
-                        if ("MapKey".equals(id)) mapKey = am.group(3);
-                        else if ("Type".equals(id)) typeVal = am.group(3);
-                        else if ("Value".equals(id)) {
-                            valType = am.group(2);
-                            val = am.group(3);
-                        }
-                    }
-                    if (mapKey != null && !mapKey.isEmpty()) {
-                        entries.put(mapKey, new String[] { typeVal, valType, val });
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
+        LinkedHashMap<String, String[]> entries = readEntries(f);
 
         // Baseline keys always valid for Patch 8
         putInt(entries, "GraphicSettingsVersion", 5);
@@ -234,6 +202,48 @@ public final class SaveManager {
             putInt(entries, "FSR2Mode", 4);              // 4=Ultra Quality (83% / 1.2x)
         }
 
+        writeEntries(f, entries);
+    }
+
+    private static LinkedHashMap<String, String[]> readEntries(File f) {
+        // Existing entries (MapKey -> [typeAttr, valueType, value])
+        LinkedHashMap<String, String[]> entries = new LinkedHashMap<>();
+        if (f.isFile() && f.length() < 1024 * 1024) {
+            try (FileInputStream in = new FileInputStream(f)) {
+                // InputStream.readAllBytes() needs API 33; minSdk is 29.
+                byte[] data = new byte[(int) f.length()];
+                int off = 0, rd;
+                while (off < data.length && (rd = in.read(data, off, data.length - off)) > 0) off += rd;
+                String xml = new String(data, 0, off, StandardCharsets.UTF_8);
+                Pattern nodePat = Pattern.compile(
+                        "<node\\s+id=\"ConfigEntry\"[^>]*>(.*?)</node>", Pattern.DOTALL);
+                Pattern attrPat = Pattern.compile(
+                        "<attribute\\s+id=\"([^\"]+)\"\\s+type=\"([^\"]+)\"\\s+value=\"([^\"]*)\"\\s*/>");
+                Matcher nm = nodePat.matcher(xml);
+                while (nm.find()) {
+                    String body = nm.group(1);
+                    String mapKey = null, typeVal = "0", valType = "int32", val = "0";
+                    Matcher am = attrPat.matcher(body);
+                    while (am.find()) {
+                        String id = am.group(1);
+                        if ("MapKey".equals(id)) mapKey = am.group(3);
+                        else if ("Type".equals(id)) typeVal = am.group(3);
+                        else if ("Value".equals(id)) {
+                            valType = am.group(2);
+                            val = am.group(3);
+                        }
+                    }
+                    if (mapKey != null && !mapKey.isEmpty()) {
+                        entries.put(mapKey, new String[] { typeVal, valType, val });
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        return entries;
+    }
+
+    private static void writeEntries(File f, LinkedHashMap<String, String[]> entries) {
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<save>\n");
@@ -269,6 +279,34 @@ public final class SaveManager {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
+    }
+
+    /**
+     * Write BG3's HDR peak brightness (HDRMaxNits) from the panel's reported HDR peak, keeping
+     * every other entry. Paper white is lowered only if it would exceed half the peak.
+     * Returns false if the settings file does not exist yet (game never started).
+     */
+    public static boolean applyHdrPeak(Context ctx, float peakNits) {
+        File f = graphicSettingsFile(ctx);
+        if (!f.isFile() || peakNits <= 0f) return false;
+        LinkedHashMap<String, String[]> entries = readEntries(f);
+        if (entries.isEmpty()) return false;
+        putFloat(entries, "HDRMaxNits", Math.round(peakNits));
+        String[] pw = entries.get("HDRPaperWhite");
+        try {
+            if (pw != null && Float.parseFloat(pw[2]) > peakNits / 2f) {
+                putFloat(entries, "HDRPaperWhite", Math.round(peakNits / 4f));
+            }
+        } catch (NumberFormatException ignored) {}
+        writeEntries(f, entries);
+        return true;
+    }
+
+    /** Current HDRMaxNits from graphicSettings.lsx, or -1. */
+    public static float currentHdrPeak(Context ctx) {
+        String[] v = readEntries(graphicSettingsFile(ctx)).get("HDRMaxNits");
+        if (v == null) return -1f;
+        try { return Float.parseFloat(v[2]); } catch (NumberFormatException e) { return -1f; }
     }
 
     public static boolean isLowRamDevice(Context ctx) {

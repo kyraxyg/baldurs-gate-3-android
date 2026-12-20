@@ -96,6 +96,10 @@
     <string name="hdr_auto">Otomatik</string>
     <string name="hdr_game">Oyunun değerleri</string>
     <string name="hdr_off">Kapalı</string>
+    <string name="hdr_peak_info">Ekranın HDR tepe parlaklığı: %1$s nit · Oyundaki tepe ayarı (HDRMaxNits): %2$s nit</string>
+    <string name="hdr_apply_peak">Oyun tepesini ekrana eşitle (%1$s nit)</string>
+    <string name="hdr_peak_applied">HDR tepe parlaklığı ekranın değerine ayarlandı. Bir sonraki açılışta geçerli olur.</string>
+    <string name="hdr_peak_no_settings">Önce oyunu bir kez başlatın: ayar dosyası henüz oluşmamış.</string>
     <string name="card_touch_pad">Ekran kontrolcüsü</string>
     <string name="card_touch_pad_hint">Otomatik modda gerçek bir oyun kolu kullanılınca gizlenir. Düzen oyun içinden düzenlenebilir.</string>
     <string name="pad_mode_auto">Otomatik</string>
