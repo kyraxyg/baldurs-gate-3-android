@@ -295,6 +295,8 @@ void bg3_dbg_file_op(const char *op, const char *path, long result, int err);
 void bg3_dbg_guest_output(int fd, const void *buf, size_t len);
 void bg3_dbg_note(const char *line);
 double bg3_dbg_shader_hint_time(void);
+/* HDR calibration shader patch (hdr_calib_patch.c): returns malloc()ed SPIR-V or NULL. */
+uint32_t *bg3_hdr_calib_patch(const uint32_t *w, size_t nwords, size_t *out_nwords, float box);
 uint64_t bg3_vk_frame_count(void);
 
 #ifdef __cplusplus

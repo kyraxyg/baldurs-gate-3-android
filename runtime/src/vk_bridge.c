@@ -2102,12 +2102,44 @@ static void vk_dbg_dump_shader(const uint32_t *words, size_t bytes) {
     vk_hdr_note("shader dump %s (%zu bytes, calib_hint=%.1f)", path, bytes, hint);
 }
 
+static int vk_hdr_calib_fix_enabled(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("BG3_HDR_CALIB_FIX");
+        v = (e && e[0] == '1') ? 1 : 0;
+    }
+    return v;
+}
+
+/* Creates the module with the HDR calibration fix applied if `in` is BG3's HDR peak calibration
+ * shader. Returns 1 and stores the result in *res when it handled the call. */
+static int vk_try_calib_patch(PFN_vkCreateShaderModule fn, VkDevice dev,
+                              const VkShaderModuleCreateInfo *in, VkShaderModule *out, VkResult *res) {
+    if (!vk_hdr_calib_fix_enabled() || !in || !in->pCode || (in->codeSize & 3) || !out) return 0;
+    const char *b = getenv("BG3_HDR_CALIB_BOX");
+    float box = (b && b[0]) ? strtof(b, NULL) : 1.0f;
+    size_t on = 0;
+    uint32_t *pw = bg3_hdr_calib_patch(in->pCode, in->codeSize >> 2, &on, box);
+    if (!pw) return 0;
+    VkShaderModuleCreateInfo ci = *in;
+    ci.pCode = pw;
+    ci.codeSize = on * 4;
+    *res = fn(dev, &ci, NULL, out);
+    if (*res != VK_SUCCESS) *res = fn(dev, in, NULL, out); /* fall back to the original */
+    free(pw);
+    vk_hdr_note("calibration shader patched: bright background limited to a box of %.2f around the logo "
+                "(%zu -> %zu bytes, result=%d)", box, (size_t)in->codeSize, on * 4, (int)*res);
+    return 1;
+}
+
 static int32_t vk_dbg_CreateShaderModule(SeCpu *c, void *ctx) {
     PFN_vkCreateShaderModule fn = (PFN_vkCreateShaderModule)ctx;
     VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
     const VkShaderModuleCreateInfo *in = (const VkShaderModuleCreateInfo *)(uintptr_t)SYSV_ARG1(c);
     VkShaderModule *out = (VkShaderModule *)(uintptr_t)SYSV_ARG3(c);
     if (in && in->pCode) vk_dbg_dump_shader(in->pCode, in->codeSize);
+    VkResult r;
+    if (vk_try_calib_patch(fn, dev, in, out, &r)) return sysv_ret(c, (uint64_t)(int64_t)r);
     return sysv_ret(c, (uint64_t)(int64_t)fn(dev, in, NULL, out));
 }
 
@@ -2118,6 +2150,10 @@ static int32_t vk_opt_CreateShaderModule(SeCpu *c, void *ctx) {
     const VkAllocationCallbacks *al = (const VkAllocationCallbacks *)(uintptr_t)SYSV_ARG2(c);
     VkShaderModule *out = (VkShaderModule *)(uintptr_t)SYSV_ARG3(c);
     if (in && in->pCode) vk_dbg_dump_shader(in->pCode, in->codeSize);
+    {
+        VkResult pr;
+        if (vk_try_calib_patch(fn, dev, in, out, &pr)) return sysv_ret(c, (uint64_t)(int64_t)pr);
+    }
     if (!in || !in->pCode || in->codeSize < 20 || (in->codeSize & 3) != 0 || !out) {
         return sysv_ret(c, (uint64_t)(int64_t)fn(dev, in, al, out));
     }
@@ -5249,7 +5285,7 @@ static uint64_t wrap_vk_symbol(const char *name, void *host_fn) {
         va = bg3_register_trampoline_ctx(tname, vk_thunk_CmdSetFragmentShadingRateKHR, host_fn);
     } else if ((vk_prof_enabled() || vk_no_zpre_enabled() || vk_vt_amort_enabled() || vk_cvrs_mode() > 0 || vk_fast_dither_enabled() || vk_fp16_mode() > 0) && strcmp(name, "vkCreateShaderModule") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_opt_CreateShaderModule, host_fn);
-    } else if (bg3_dbg_enabled() && strcmp(name, "vkCreateShaderModule") == 0) {
+    } else if ((bg3_dbg_enabled() || vk_hdr_calib_fix_enabled()) && strcmp(name, "vkCreateShaderModule") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_dbg_CreateShaderModule, host_fn);
     } else if ((vk_prof_enabled() || vk_vt_amort_enabled() || vk_cvrs_mode() >= 3) && strcmp(name, "vkCreateComputePipelines") == 0) {
         va = bg3_register_trampoline_ctx(tname, vk_opt_CreateComputePipelines, host_fn);

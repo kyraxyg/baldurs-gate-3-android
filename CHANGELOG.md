@@ -2,6 +2,12 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.9] - 2026-12-21
+
+### Fixed (HDR calibration slider)
+- **Analysis of the debug shader dump:** BG3's HDR peak calibration shader draws the logo at the slider value (nits, PQ) on a **full-screen** background at a fixed very high level. On OLED handhelds a full-screen bright field triggers the panel's automatic brightness limiter: the Odin 3 then shows only ~200 nits and the limit drifts with time and temperature. So the logo vanished almost at once, and returning to the same slider step gave a different result.
+- **New runtime SPIR-V patch** (`runtime/src/hdr_calib_patch.c`): the bright background is kept only in a box around the logo, PQ black elsewhere, so the calibration becomes a small-window highlight test like the in-game highlights it calibrates. The shader is identified structurally (PQ constants, 0.66 logo mask, one `mix()`, one sample); every other shader is untouched, and the original is used if the patched module fails. Active with *HDR brightness data = Auto* (`BG3_HDR_CALIB_FIX=1`; box size `BG3_HDR_CALIB_BOX`, default 1.0).
+
 ## [0.3.8] - 2026-12-20
 
 ### Changed (HDR calibration slider)

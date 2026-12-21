@@ -70,6 +70,9 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         }
         int hdrMeta = prefs.getInt(Launcher.PREF_HDR_META, 0);
         nativeSetEnv("BG3_HDR_META", hdrMeta == 1 ? "game" : hdrMeta == 2 ? "off" : "auto");
+        // Auto mode also fixes the HDR calibration screen (bright background limited to a box
+        // around the logo so OLED brightness limiting does not falsify the result).
+        nativeSetEnv("BG3_HDR_CALIB_FIX", hdrMeta == 0 ? "1" : "0");
         float hdrMax = 0f, hdrMin = 0f;
         try {
             android.view.Display.HdrCapabilities hc = getWindowManager().getDefaultDisplay().getHdrCapabilities();
