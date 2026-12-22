@@ -2,6 +2,14 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.12] - 2026-12-22
+
+### Added
+- **HDR test screen** (Graphics -> HDR brightness data -> Open HDR test), independent of the game and the Vulkan bridge: boxes from 100 to 1500 nits on 4000-nit patches, drawn with the system OpenGL driver as HDR10 PQ or extended-range scRGB. Tapping the brightest visible box in HDR10 mode stores it as `HDRMaxNits`, replacing the in-game calibration. Results go to `hdr_test.txt` in the debug package.
+
+### Removed
+- The button that derived the peak from 203 nits x measured headroom (0.3.11). On the Odin 3 at 25% brightness (6.5x headroom) the logo was still barely visible, which contradicts that estimate.
+
 ## [0.3.11] - 2026-12-22
 
 ### Fixed

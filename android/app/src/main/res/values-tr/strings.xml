@@ -97,11 +97,15 @@
     <string name="hdr_game">Oyunun değerleri</string>
     <string name="hdr_off">Kapalı</string>
     <string name="hdr_peak_info">Ekranın HDR tepe parlaklığı: %1$s nit · Oyundaki tepe ayarı (HDRMaxNits): %2$s nit</string>
-    <string name="hdr_apply_peak">Oyun tepesini kullanılabilir değere ayarla (%1$s nit)</string>
+    <string name="hdr_test_open">HDR testini aç</string>
+    <string name="hdr_test_help">Mod: %1$s · HDR payı %2$s\nİçindeki kareyi hâlâ görebildiğiniz en yüksek sayıya dokunun.</string>
+    <string name="hdr_test_switch">Modu değiştir (HDR10 / scRGB)</string>
+    <string name="hdr_test_saved">%1$s nit, oyunun HDR tepe değeri olarak kaydedildi.</string>
+    <string name="hdr_test_noted">%1$s karşılaştırma için not edildi (oyun ayarı değişmedi).</string>
+    <string name="hdr_test_failed">Test çizilemedi: %1$s</string>
     <string name="hdr_measured">Oyunda ölçülen: HDR payı %1$s kat, parlaklık %2$s/255</string>
     <string name="hdr_not_measured">HDR payı henüz ölçülmedi: oyunu HDR açıkken kısa süre çalıştırın.</string>
     <string name="hdr_low_headroom">Bu ekran parlaklığında HDR payı çok az. Oyundayken parlaklığı düşürün ya da SDR oynayın.</string>
-    <string name="hdr_peak_applied">HDR tepe parlaklığı ayarlandı. Bir sonraki açılışta geçerli olur.</string>
     <string name="hdr_peak_no_settings">Önce oyunu bir kez başlatın: ayar dosyası henüz oluşmamış.</string>
     <string name="card_touch_pad">Ekran kontrolcüsü</string>
     <string name="card_touch_pad_hint">Otomatik modda gerçek bir oyun kolu kullanılınca gizlenir. Düzen oyun içinden düzenlenebilir.</string>

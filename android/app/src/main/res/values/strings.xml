@@ -97,11 +97,15 @@
     <string name="hdr_game">Game values</string>
     <string name="hdr_off">Off</string>
     <string name="hdr_peak_info">Screen HDR peak: %1$s nits · Game peak setting (HDRMaxNits): %2$s nits</string>
-    <string name="hdr_apply_peak">Set game peak to usable value (%1$s nits)</string>
+    <string name="hdr_test_open">Open HDR test</string>
+    <string name="hdr_test_help">Mode: %1$s · HDR headroom %2$s\nTap the highest number whose inner square you can still see.</string>
+    <string name="hdr_test_switch">Switch mode (HDR10 / scRGB)</string>
+    <string name="hdr_test_saved">%1$s nits saved as the game\'s HDR peak.</string>
+    <string name="hdr_test_noted">%1$s noted for comparison (game setting unchanged).</string>
+    <string name="hdr_test_failed">Test could not be drawn: %1$s</string>
     <string name="hdr_measured">Measured in the game: HDR headroom %1$s× at brightness %2$s/255</string>
     <string name="hdr_not_measured">HDR headroom not measured yet: run the game with HDR on for a short while.</string>
     <string name="hdr_low_headroom">Very little HDR headroom at this screen brightness. Lower the brightness in the game, or play in SDR.</string>
-    <string name="hdr_peak_applied">HDR peak brightness set. Takes effect on the next start.</string>
     <string name="hdr_peak_no_settings">Start the game once first: its settings file does not exist yet.</string>
     <string name="card_touch_pad">On-screen controller</string>
     <string name="card_touch_pad_hint">Auto hides it as soon as a real gamepad is used. The layout can be edited in game.</string>

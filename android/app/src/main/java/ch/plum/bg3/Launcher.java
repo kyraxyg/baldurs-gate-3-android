@@ -401,14 +401,8 @@ public class Launcher extends Activity {
         TextView info = text(hdrInfo(panelPeak, measured), 13, C_TEXT);
         info.setPadding(0, dp(6), 0, dp(4));
         h.addView(info);
-        if (panelPeak > 0f && measured != null) {
-            float peak = SaveManager.usableHdrPeak(measured[0], panelPeak);
-            h.addView(buttonRow(button(getString(R.string.hdr_apply_peak, String.valueOf(Math.round(peak))), false, v -> {
-                boolean ok = SaveManager.applyHdrPeak(this, peak);
-                info.setText(hdrInfo(panelPeak, measured));
-                setStatus(getString(ok ? R.string.hdr_peak_applied : R.string.hdr_peak_no_settings));
-            })));
-        }
+        h.addView(buttonRow(button(getString(R.string.hdr_test_open), false,
+                v -> startActivity(new Intent(this, HdrTestActivity.class)))));
     }
 
     private String hdrInfo(float panelPeak, float[] measured) {

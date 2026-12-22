@@ -302,9 +302,6 @@ public final class SaveManager {
         return true;
     }
 
-    /** Reference (diffuse) white of PQ content in nits: Android maps it to SDR white. */
-    private static final float HDR_REFERENCE_WHITE = 203f;
-
     private static File hdrRatioFile(Context ctx) {
         return new File(Launcher.userDir(ctx), "hdr_measured.txt");
     }
@@ -325,11 +322,6 @@ public final class SaveManager {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /** Estimated brightest PQ level that is still distinguishable, limited to the panel's peak. */
-    static float usableHdrPeak(float ratio, float panelPeak) {
-        return Math.min(panelPeak, HDR_REFERENCE_WHITE * Math.max(1f, ratio));
     }
 
     /** Current HDRMaxNits from graphicSettings.lsx, or -1. */
