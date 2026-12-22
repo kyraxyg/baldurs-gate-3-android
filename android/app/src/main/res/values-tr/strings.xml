@@ -99,7 +99,7 @@
     <string name="hdr_peak_info">Ekranın HDR tepe parlaklığı: %1$s nit · Oyundaki tepe ayarı (HDRMaxNits): %2$s nit</string>
     <string name="hdr_test_open">HDR testini aç</string>
     <string name="hdr_test_help">Mod: %1$s · HDR payı %2$s\nİçindeki kareyi hâlâ görebildiğiniz en yüksek sayıya dokunun.</string>
-    <string name="hdr_test_switch">Modu değiştir (HDR10 / scRGB)</string>
+    <string name="hdr_test_switch">Sonraki mod</string>
     <string name="hdr_test_saved">%1$s nit, oyunun HDR tepe değeri olarak kaydedildi.</string>
     <string name="hdr_test_noted">%1$s karşılaştırma için not edildi (oyun ayarı değişmedi).</string>
     <string name="hdr_test_failed">Test çizilemedi: %1$s</string>

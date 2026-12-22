@@ -1,8 +1,13 @@
 package ch.plum.bg3;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorSpace;
+import android.graphics.Rect;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
@@ -15,8 +20,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import android.util.SparseArray;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -33,8 +40,11 @@ import java.util.Locale;
  * HDR test independent of the game and of the Vulkan bridge: boxes at known brightness on 4000-nit
  * patches (the same principle as BG3's calibration), drawn with the system's OpenGL driver. The
  * brightest box that is still visible is the usable HDR peak; tapping it stores it as HDRMaxNits.
- * A second mode draws the same levels as extended-range linear sRGB instead of HDR10 PQ, to tell
- * whether only Android's PQ path loses the highlights.
+ * The modes separate the ways an app can hand HDR to Android:
+ *   PQ            HDR10 in a SurfaceView, as the game does
+ *   PQ_HEADROOM   the same, with HDR headroom requested for that layer (API 35)
+ *   SCRGB         extended-range linear in a SurfaceView, layer told its brightness range (API 34)
+ *   WINDOW        extended-range bitmaps in the normal window (no SurfaceView)
  */
 public class HdrTestActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "BG3PORT";
@@ -55,12 +65,18 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
     private TextView status;
     private SurfaceHolder holder;
     private int width, height;
-    private boolean pq = true;
+    private enum Mode { PQ, PQ_HEADROOM, SCRGB, WINDOW }
+    private Mode mode = Mode.PQ;
+    private SurfaceView surfaceView;
+    private WindowView windowView;
+    private float drawnRatio = 1f;
     private String result = "";
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             updateStatus();
+            if (mode == Mode.WINDOW) windowView.invalidate();
+            else if (mode == Mode.SCRGB && Math.abs(ratio() - drawnRatio) > 0.02f) draw();
             handler.postDelayed(this, 500);
         }
     };
@@ -74,9 +90,13 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         getWindow().setColorMode(ActivityInfo.COLOR_MODE_HDR);
         FrameLayout root = new FrameLayout(this);
-        SurfaceView sv = new SurfaceView(this);
-        sv.getHolder().addCallback(this);
-        root.addView(sv);
+        if (Build.VERSION.SDK_INT >= 35) getWindow().setDesiredHdrHeadroom(10000f);
+        surfaceView = new SurfaceView(this);
+        surfaceView.getHolder().addCallback(this);
+        root.addView(surfaceView);
+        windowView = new WindowView(this);
+        windowView.setVisibility(View.GONE);
+        root.addView(windowView);
         labels = new FrameLayout(this);
         root.addView(labels);
         status = new TextView(this);
@@ -125,45 +145,95 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
             lp.topMargin = cy(i) - s / 2;
             labels.addView(t, lp);
         }
-        TextView mode = new TextView(this);
-        mode.setText(R.string.hdr_test_switch);
-        mode.setTextColor(Color.LTGRAY);
-        mode.setGravity(Gravity.CENTER);
-        mode.setPadding(24, 24, 24, 24);
-        mode.setFocusable(true);
-        mode.setOnClickListener(v -> { pq = !pq; result = ""; draw(); updateStatus(); });
-        labels.addView(mode, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+        TextView next = new TextView(this);
+        next.setText(R.string.hdr_test_switch);
+        next.setTextColor(Color.LTGRAY);
+        next.setGravity(Gravity.CENTER);
+        next.setPadding(24, 24, 24, 24);
+        next.setFocusable(true);
+        next.setOnClickListener(v -> {
+            mode = Mode.values()[(mode.ordinal() + 1) % Mode.values().length];
+            result = "";
+            applyMode();
+        });
+        labels.addView(next, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     }
 
+    private boolean pq() { return mode == Mode.PQ || mode == Mode.PQ_HEADROOM; }
+
+    private void applyMode() {
+        boolean window = mode == Mode.WINDOW;
+        windowView.setVisibility(window ? View.VISIBLE : View.GONE);
+        if (Build.VERSION.SDK_INT >= 35) {
+            surfaceView.setDesiredHdrHeadroom(mode == Mode.PQ_HEADROOM ? 10000f : 0f);
+        }
+        if (window) record("drawn"); else draw();
+        updateStatus();
+    }
+
+    private float ratio() {
+        try {
+            Display d = getWindowManager().getDefaultDisplay();
+            if (Build.VERSION.SDK_INT >= 34 && d.isHdrSdrRatioAvailable()) return Math.max(1f, d.getHdrSdrRatio());
+        } catch (Throwable ignored) { }
+        return 1f;
+    }
+
+    /** Draws the boxes as extended-range bitmaps, composed as part of the normal window. */
+    private final class WindowView extends View {
+        private final ColorSpace cs = ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB);
+        private final Rect dst = new Rect();
+        private final SparseArray<Bitmap> cache = new SparseArray<>();
+
+        WindowView(Context c) { super(c); }
+
+        private void box(Canvas c, int x, int y, int size, float nits) {
+            float v = Math.min(7.49f, nits / REFERENCE_WHITE); // renderer limit for extended bitmaps
+            int key = Math.round(v * 1000);
+            Bitmap b = cache.get(key);
+            if (b == null) {
+                b = Bitmap.createBitmap(1, 1, Bitmap.Config.RGBA_F16, false, cs);
+                b.eraseColor(Color.pack(v, v, v, 1f, cs));
+                cache.put(key, b);
+            }
+            dst.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
+            c.drawBitmap(b, null, dst, null);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            c.drawColor(Color.BLACK);
+            int s = patch();
+            for (int i = 0; i < LEVELS.length; i++) {
+                box(c, cx(i), cy(i), s, BACKGROUND_NITS);
+                box(c, cx(i), cy(i), s / 2, LEVELS[i]);
+            }
+        }
+    }
+
     private void choose(int nits) {
-        // Only HDR10 PQ is what the game outputs; the second mode is a comparison.
-        boolean ok = pq && SaveManager.applyHdrPeak(this, nits);
-        result = pq ? getString(ok ? R.string.hdr_test_saved : R.string.hdr_peak_no_settings, String.valueOf(nits))
+        // Only HDR10 PQ is what the game outputs; the other modes are comparisons.
+        boolean ok = pq() && SaveManager.applyHdrPeak(this, nits);
+        result = pq() ? getString(ok ? R.string.hdr_test_saved : R.string.hdr_peak_no_settings, String.valueOf(nits))
                 : getString(R.string.hdr_test_noted, String.valueOf(nits));
         record("chosen=" + nits + " saved=" + ok);
         updateStatus();
     }
 
     private String displayState() {
-        String r = "?";
-        try {
-            Display d = getWindowManager().getDefaultDisplay();
-            if (Build.VERSION.SDK_INT >= 34 && d.isHdrSdrRatioAvailable()) {
-                r = String.format(Locale.US, "%.2f", d.getHdrSdrRatio());
-            }
-        } catch (Throwable ignored) { }
+        String r = String.format(Locale.US, "%.2f", ratio());
         return r + "x, " + Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, -1) + "/255";
     }
 
     private void updateStatus() {
-        status.setText(getString(R.string.hdr_test_help, pq ? "HDR10 (PQ)" : "scRGB", displayState())
+        status.setText(getString(R.string.hdr_test_help, (mode.ordinal() + 1) + "/4 " + mode, displayState())
                 + (result.isEmpty() ? "" : "\n" + result));
     }
 
     /** Appends to user/hdr_test.txt, which the debug package includes. */
     private void record(String what) {
-        String line = "[HDR] test mode=" + (pq ? "pq" : "scrgb") + " display=" + displayState() + " " + what;
+        String line = "[HDR] test mode=" + mode + " display=" + displayState() + " " + what;
         Log.i(TAG, line);
         try (FileOutputStream out = new FileOutputStream(new File(Launcher.userDir(this), "hdr_test.txt"), true)) {
             out.write((new java.util.Date() + " " + line + "\n").getBytes(StandardCharsets.UTF_8));
@@ -176,7 +246,7 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
         return (float) Math.pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
     }
 
-    private float value(float nits) { return pq ? pqEncode(nits) : nits / REFERENCE_WHITE; }
+    private float value(float nits) { return pq() ? pqEncode(nits) : Math.min(nits / REFERENCE_WHITE, drawnRatio); }
 
     private void fill(int cx, int cy, int size, float nits) {
         float v = value(nits);
@@ -186,7 +256,9 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
     }
 
     private void draw() {
-        if (holder == null || width <= 0) return;
+        if (holder == null || width <= 0 || mode == Mode.WINDOW) return;
+        final boolean pq = pq();
+        drawnRatio = ratio();
         EGLDisplay dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         int[] v = new int[2];
         EGL14.eglInitialize(dpy, v, 0, v, 1);
@@ -231,6 +303,10 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
             }
             int gl = GLES20.glGetError();
             boolean ok = EGL14.eglSwapBuffers(dpy, surf);
+            if (!pq && Build.VERSION.SDK_INT >= 34) {
+                new SurfaceControl.Transaction().setExtendedRangeBrightness(
+                        surfaceView.getSurfaceControl(), drawnRatio, 10000f).apply();
+            }
             record("drawn swap=" + ok + " glError=" + gl);
         } catch (RuntimeException e) {
             result = getString(R.string.hdr_test_failed, String.valueOf(e.getMessage()));

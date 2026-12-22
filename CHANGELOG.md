@@ -2,6 +2,13 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.13] - 2026-12-22
+
+### Changed (HDR)
+- The first HDR test on the Odin 3 stopped at 200 nits in HDR10, with 3.39x and with 1.01x headroom, without the game or the bridge. A SurfaceView layer, which the game also uses, therefore clips near SDR white there, while extended-range content in a normal window is reported to work.
+- **HDR test** now has four modes: HDR10 as the game does, HDR10 with headroom requested for the layer, scRGB with the layer's brightness range set, and extended range in the normal window.
+- The game requests HDR headroom for its own SurfaceView layer (Android 15+); 0.3.8 requested it only for the window.
+
 ## [0.3.12] - 2026-12-22
 
 ### Added

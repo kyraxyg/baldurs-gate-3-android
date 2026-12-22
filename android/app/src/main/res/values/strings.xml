@@ -99,7 +99,7 @@
     <string name="hdr_peak_info">Screen HDR peak: %1$s nits · Game peak setting (HDRMaxNits): %2$s nits</string>
     <string name="hdr_test_open">Open HDR test</string>
     <string name="hdr_test_help">Mode: %1$s · HDR headroom %2$s\nTap the highest number whose inner square you can still see.</string>
-    <string name="hdr_test_switch">Switch mode (HDR10 / scRGB)</string>
+    <string name="hdr_test_switch">Next mode</string>
     <string name="hdr_test_saved">%1$s nits saved as the game\'s HDR peak.</string>
     <string name="hdr_test_noted">%1$s noted for comparison (game setting unchanged).</string>
     <string name="hdr_test_failed">Test could not be drawn: %1$s</string>

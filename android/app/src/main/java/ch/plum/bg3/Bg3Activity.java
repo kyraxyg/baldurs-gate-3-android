@@ -88,8 +88,7 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
             try {
                 getWindow().setColorMode(android.content.pm.ActivityInfo.COLOR_MODE_HDR);
                 if (Build.VERSION.SDK_INT >= 35) {
-                    float headroom = hdrMax / 100f; // ratio of HDR peak to a ~100-nit SDR white
-                    getWindow().setDesiredHdrHeadroom(Math.max(1f, Math.min(10000f, headroom)));
+                    getWindow().setDesiredHdrHeadroom(10000f);
                 }
                 android.util.Log.i("BG3PORT", "HDR window: colorMode=HDR peak=" + hdrMax + " nits");
             } catch (Throwable t) {
@@ -144,6 +143,8 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         root.setBackgroundColor(Color.BLACK);
 
         surfaceView = new SurfaceView(this);
+        // The game draws into the SurfaceView's own layer; the window's headroom does not cover it.
+        if (hdrMeta != 2 && Build.VERSION.SDK_INT >= 35) surfaceView.setDesiredHdrHeadroom(10000f);
         surfaceView.getHolder().setFixedSize(maxW, maxH);
         surfaceView.getHolder().addCallback(this);
         surfaceView.setOnTouchListener((v, ev) -> handleTouchMouse(v, ev));
