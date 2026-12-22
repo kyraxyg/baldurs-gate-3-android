@@ -2,6 +2,19 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.10] - 2026-12-22
+
+### Fixed
+- **D-pad release flood:** every stick movement sent four d-pad "released" events (3168 in one 155 s session, with no d-pad press). They are now sent only when the d-pad changes.
+- **HDR metadata on recreated swapchains:** the metadata belongs to one swapchain and BG3 creates two at start-up. The last values are now applied to each new HDR swapchain. Earlier logs could not show whether the second one received them, because identical calls were not logged.
+- **Calibration test field was too large:** the 0.3.9 box covered about 36% of a 16:9 screen (assuming a square logo), now about 13% (`BG3_HDR_CALIB_BOX` default 0.6).
+
+### Added (debug)
+- Live display state in debug mode, logged on change: Android's HDR/SDR ratio, brightness setting, auto-brightness, thermal status and power saving. Every `vkSetHdrMetadataEXT` call is logged with its swapchain (first 40).
+
+### Correction
+- 0.3.9 stated as fact that the OLED brightness limiter causes the early clipping. The logs do not measure that; it is a hypothesis which the new logging is meant to test.
+
 ## [0.3.9] - 2026-12-21
 
 ### Fixed (HDR calibration slider)

@@ -5,15 +5,14 @@
  * (nits, PQ-encoded) on a full-screen background at a fixed very high level, and picks between
  * them with step(<0.66>, logoTexture.a) fed into mix(background, logo, mask).
  *
- * On OLED handhelds a full-screen bright field triggers the panel's automatic brightness
- * limiter (ABL): the panel then reaches only ~200 nits instead of its highlight peak, and the
- * limit drifts with time and temperature. The logo therefore disappears almost at once and the
- * result changes when the slider is moved back. The slider measures full-field brightness, not
- * the highlight peak the game's tone mapper needs.
+ * OLED panels usually reach far less brightness on a full-screen bright field than on a small
+ * highlight (automatic brightness limiting), so a full-screen test may measure the full-field
+ * limit instead of the highlight peak the game's tone mapper needs. That this is what makes the
+ * logo vanish early on the Odin 3 is a hypothesis, not confirmed by measurement.
  *
  * The patch keeps the bright background only in a box around the logo (|uv - 0.5| <= K in logo
- * texture space, K = BG3_HDR_CALIB_BOX, default 1.0 = three logo sizes wide) and outputs PQ black
- * elsewhere, so the test becomes a small-window highlight test like the content it calibrates.
+ * texture space, K = BG3_HDR_CALIB_BOX, default 0.6 = 1.2 logo sizes; the logo is 40% of the
+ * screen height, so roughly 13% of a 16:9 screen for a square logo) and outputs PQ black elsewhere, so the test becomes a small-window highlight test like the content it calibrates.
  *
  * Identification is structural, not by hash: a small fragment shader that contains the PQ
  * (ST 2084) constants, the 0.66 mask threshold, exactly one GLSL mix() and one explicit-LOD
@@ -55,7 +54,7 @@ static uint32_t f2u(float f) {
 
 uint32_t *bg3_hdr_calib_patch(const uint32_t *w, size_t nwords, size_t *out_nwords, float box) {
     if (!w || nwords < 5 || nwords > 4096 || w[0] != 0x07230203u || !out_nwords) return NULL;
-    if (!(box > 0.f)) box = 1.0f;
+    if (!(box > 0.f)) box = 0.6f;
 
     uint32_t glsl = 0, t_float = 0, t_vec2 = 0;
     int is_frag = 0, has_066 = 0, has_m1 = 0, has_m2 = 0;

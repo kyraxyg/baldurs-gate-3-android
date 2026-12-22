@@ -2117,7 +2117,7 @@ static int vk_try_calib_patch(PFN_vkCreateShaderModule fn, VkDevice dev,
                               const VkShaderModuleCreateInfo *in, VkShaderModule *out, VkResult *res) {
     if (!vk_hdr_calib_fix_enabled() || !in || !in->pCode || (in->codeSize & 3) || !out) return 0;
     const char *b = getenv("BG3_HDR_CALIB_BOX");
-    float box = (b && b[0]) ? strtof(b, NULL) : 1.0f;
+    float box = (b && b[0]) ? strtof(b, NULL) : 0.6f;
     size_t on = 0;
     uint32_t *pw = bg3_hdr_calib_patch(in->pCode, in->codeSize >> 2, &on, box);
     if (!pw) return 0;
@@ -4521,6 +4521,12 @@ static int32_t vk_custom_GetPhysicalDeviceSurfaceFormats2KHR(SeCpu *c, void *ctx
     return sysv_ret(c, (uint64_t)(int64_t)r);
 }
 
+/* Last HDR metadata sent. It belongs to one swapchain, so it is applied again to every new HDR
+ * swapchain in case the game does not repeat the call after a recreate. */
+static PFN_vkSetHdrMetadataEXT g_hdr_md_fn = NULL;
+static VkHdrMetadataEXT g_hdr_md_last;
+static int g_hdr_md_valid = 0;
+
 /* Sanitize Android swapchain parameters (compositeAlpha, preTransform, minImageCount). */
 static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
     PFN_vkCreateSwapchainKHR fn = (PFN_vkCreateSwapchainKHR)ctx;
@@ -4601,6 +4607,11 @@ static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
                 vk_cs_name(ci.imageColorSpace), (int)ci.imageColorSpace,
                 vk_cs_is_hdr(ci.imageColorSpace) ? "HDR output" : "SDR output (HDR values above paper white clip)",
                 (int)r);
+    if (r == VK_SUCCESS && *out_sc && g_hdr_md_valid && g_hdr_md_fn && vk_cs_is_hdr(ci.imageColorSpace)) {
+        g_hdr_md_fn(dev, 1, out_sc, &g_hdr_md_last);
+        vk_hdr_note("metadata re-applied to new swapchain %p (maxLum=%.1f)",
+                    (void *)(uintptr_t)*out_sc, g_hdr_md_last.maxLuminance);
+    }
     if (r == VK_SUCCESS && vk_swap_rb_enabled() && out_sc && *out_sc) {
         vk_swaprb_init(dev, *out_sc, ci.imageFormat, ci.imageExtent.width, ci.imageExtent.height);
     }
@@ -4666,6 +4677,8 @@ static int32_t vk_custom_SetHdrMetadataEXT(SeCpu *c, void *ctx) {
         send = fixed;
     }
 
+    if (calls <= 40 && scs && n > 0)
+        vk_hdr_note("SetHdrMetadata call #%u for swapchain %p", calls, (void *)(uintptr_t)scs[0]);
     if (md && n > 0 &&
         (md->maxLuminance != last_max || md->minLuminance != last_min ||
          md->maxContentLightLevel != last_cll || md->maxFrameAverageLightLevel != last_fall)) {
@@ -4687,7 +4700,13 @@ static int32_t vk_custom_SetHdrMetadataEXT(SeCpu *c, void *ctx) {
                         send->maxLuminance, send->minLuminance,
                         send->maxContentLightLevel, send->maxFrameAverageLightLevel, disp_max, disp_min);
     }
-    if (fn && strcmp(mode, "off") != 0) fn(dev, n, scs, send);
+    if (fn && send && n > 0 && strcmp(mode, "off") != 0) {
+        g_hdr_md_last = send[0];
+        g_hdr_md_last.pNext = NULL;
+        g_hdr_md_fn = fn;
+        g_hdr_md_valid = 1;
+        fn(dev, n, scs, send);
+    }
     return sysv_ret_void(c);
 }
 

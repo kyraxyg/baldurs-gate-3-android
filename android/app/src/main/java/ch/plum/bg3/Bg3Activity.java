@@ -240,6 +240,8 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         super.onResume();
         hideSystemUi();
         requestTargetRefreshRate(targetRefreshHz);
+        hdrHandler.removeCallbacks(hdrMonitor);
+        if (DebugBundle.isEnabled(this)) hdrHandler.post(hdrMonitor);
     }
 
     @Override
@@ -375,6 +377,67 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         return super.dispatchKeyEvent(event);
     }
 
+    private final boolean[] hatDown = new boolean[4];
+
+    /** Send a d-pad (hat) button only when it changes: every stick movement reports the hat too. */
+    private void hatButton(int i, int button, boolean down) {
+        if (hatDown[i] == down) return;
+        hatDown[i] = down;
+        nativeControllerButton(button, down);
+    }
+
+    // ---- HDR monitor (debug mode): what the display really does while the game runs ----
+    private final android.os.Handler hdrHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private String lastHdrState = "";
+    private final Runnable hdrMonitor = new Runnable() {
+        @Override public void run() {
+            logHdrState();
+            hdrHandler.postDelayed(this, 500);
+        }
+    };
+
+    /** Logs (on change) the live HDR/SDR ratio, brightness setting, auto-brightness and thermal status. */
+    private void logHdrState() {
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            StringBuilder sb = new StringBuilder();
+            if (Build.VERSION.SDK_INT >= 34) {
+                sb.append("ratioAvailable=").append(d.isHdrSdrRatioAvailable());
+                if (d.isHdrSdrRatioAvailable()) {
+                    sb.append(String.format(java.util.Locale.US, " hdrSdrRatio=%.2f", d.getHdrSdrRatio()));
+                }
+            } else {
+                sb.append("ratioAvailable=n/a");
+            }
+            android.content.ContentResolver cr = getContentResolver();
+            sb.append(" brightness=").append(android.provider.Settings.System.getInt(
+                    cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1));
+            sb.append(" auto=").append(android.provider.Settings.System.getInt(
+                    cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, -1));
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                sb.append(" thermal=").append(pm.getCurrentThermalStatus());
+                sb.append(" powerSave=").append(pm.isPowerSaveMode());
+            }
+            String s = sb.toString();
+            if (!s.equals(lastHdrState)) {
+                lastHdrState = s;
+                android.util.Log.i("BG3PORT", "[HDR] display " + s);
+            }
+        } catch (Throwable t) {
+            if (!"error".equals(lastHdrState)) {
+                lastHdrState = "error";
+                android.util.Log.w("BG3PORT", "[HDR] display state unavailable: " + t);
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        hdrHandler.removeCallbacks(hdrMonitor);
+        super.onPause();
+    }
+
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
         if ((ev.getSource() & InputDevice.SOURCE_JOYSTICK) != 0 && ev.getAction() == MotionEvent.ACTION_MOVE) {
@@ -389,10 +452,10 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
             nativeControllerAxis(5, Math.round(Math.max(0f, Math.min(1f, rt)) * 32767f));
             float hx = ev.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y);
-            nativeControllerButton(13, hx < -0.5f);
-            nativeControllerButton(14, hx > 0.5f);
-            nativeControllerButton(11, hy < -0.5f);
-            nativeControllerButton(12, hy > 0.5f);
+            hatButton(0, 13, hx < -0.5f);
+            hatButton(1, 14, hx > 0.5f);
+            hatButton(2, 11, hy < -0.5f);
+            hatButton(3, 12, hy > 0.5f);
             return true;
         }
         return super.dispatchGenericMotionEvent(ev);
