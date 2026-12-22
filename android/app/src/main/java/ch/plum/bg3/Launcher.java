@@ -397,21 +397,30 @@ public class Launcher extends Activity {
                 Math.max(0, Math.min(2, prefs.getInt(PREF_HDR_META, 0))),
                 i -> prefs.edit().putInt(PREF_HDR_META, i).apply()));
         float panelPeak = displayHdrPeak();
-        float gamePeak = SaveManager.currentHdrPeak(this);
-        TextView info = text(getString(R.string.hdr_peak_info,
-                panelPeak > 0f ? String.valueOf(Math.round(panelPeak)) : "?",
-                gamePeak > 0f ? String.valueOf(Math.round(gamePeak)) : "?"), 13, C_TEXT);
+        float[] measured = SaveManager.measuredHdrRatio(this);
+        TextView info = text(hdrInfo(panelPeak, measured), 13, C_TEXT);
         info.setPadding(0, dp(6), 0, dp(4));
         h.addView(info);
-        if (panelPeak > 0f) {
-            h.addView(buttonRow(button(getString(R.string.hdr_apply_peak, String.valueOf(Math.round(panelPeak))), false, v -> {
-                boolean ok = SaveManager.applyHdrPeak(this, panelPeak);
-                float now = SaveManager.currentHdrPeak(this);
-                info.setText(getString(R.string.hdr_peak_info, String.valueOf(Math.round(panelPeak)),
-                        now > 0f ? String.valueOf(Math.round(now)) : "?"));
+        if (panelPeak > 0f && measured != null) {
+            float peak = SaveManager.usableHdrPeak(measured[0], panelPeak);
+            h.addView(buttonRow(button(getString(R.string.hdr_apply_peak, String.valueOf(Math.round(peak))), false, v -> {
+                boolean ok = SaveManager.applyHdrPeak(this, peak);
+                info.setText(hdrInfo(panelPeak, measured));
                 setStatus(getString(ok ? R.string.hdr_peak_applied : R.string.hdr_peak_no_settings));
             })));
         }
+    }
+
+    private String hdrInfo(float panelPeak, float[] measured) {
+        float now = SaveManager.currentHdrPeak(this);
+        String s = getString(R.string.hdr_peak_info,
+                panelPeak > 0f ? String.valueOf(Math.round(panelPeak)) : "?",
+                now > 0f ? String.valueOf(Math.round(now)) : "?");
+        if (measured == null) return s + "\n" + getString(R.string.hdr_not_measured);
+        return s + "\n" + getString(R.string.hdr_measured,
+                String.format(java.util.Locale.US, "%.2f", measured[0]),
+                String.valueOf(Math.round(measured[1])))
+                + (measured[0] < 2f ? "\n" + getString(R.string.hdr_low_headroom) : "");
     }
 
     /** The panel's HDR peak brightness in nits as Android reports it, or 0. */

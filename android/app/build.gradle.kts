@@ -9,8 +9,8 @@ android {
         applicationId = "ch.plum.bg3"
         minSdk = 29
         targetSdk = 35
-        versionCode = 39
-        versionName = "0.3.10"
+        versionCode = 40
+        versionName = "0.3.11"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("BG3_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())

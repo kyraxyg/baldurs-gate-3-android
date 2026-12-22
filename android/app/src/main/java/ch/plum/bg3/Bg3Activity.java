@@ -241,7 +241,7 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
         hideSystemUi();
         requestTargetRefreshRate(targetRefreshHz);
         hdrHandler.removeCallbacks(hdrMonitor);
-        if (DebugBundle.isEnabled(this)) hdrHandler.post(hdrMonitor);
+        if (Build.VERSION.SDK_INT >= 34 || DebugBundle.isEnabled(this)) hdrHandler.post(hdrMonitor);
     }
 
     @Override
@@ -391,10 +391,32 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
     private String lastHdrState = "";
     private final Runnable hdrMonitor = new Runnable() {
         @Override public void run() {
-            logHdrState();
+            measureHeadroom();
+            if (DebugBundle.isEnabled(Bg3Activity.this)) logHdrState();
             hdrHandler.postDelayed(this, 500);
         }
     };
+
+    private float ratioCandidate = -1f;
+    private int ratioSamples = 0;
+
+    /** Saves the HDR/SDR ratio once it has been stable for 6 s, for the launcher's HDR card. */
+    private void measureHeadroom() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            if (!d.isHdrSdrRatioAvailable()) return;
+            float r = d.getHdrSdrRatio();
+            if (Math.abs(r - ratioCandidate) > 0.02f) {
+                ratioCandidate = r;
+                ratioSamples = 0;
+            } else if (++ratioSamples == 12) {
+                int b = android.provider.Settings.System.getInt(getContentResolver(),
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS, -1);
+                SaveManager.saveHdrRatio(this, r, b);
+            }
+        } catch (Throwable ignored) { }
+    }
 
     /** Logs (on change) the live HDR/SDR ratio, brightness setting, auto-brightness and thermal status. */
     private void logHdrState() {

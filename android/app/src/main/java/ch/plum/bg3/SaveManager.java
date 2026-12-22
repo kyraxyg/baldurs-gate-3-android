@@ -282,8 +282,8 @@ public final class SaveManager {
     }
 
     /**
-     * Write BG3's HDR peak brightness (HDRMaxNits) from the panel's reported HDR peak, keeping
-     * every other entry. Paper white is lowered only if it would exceed half the peak.
+     * Write BG3's HDR peak brightness (HDRMaxNits), keeping every other entry. Paper white is
+     * lowered only if it would exceed the peak.
      * Returns false if the settings file does not exist yet (game never started).
      */
     public static boolean applyHdrPeak(Context ctx, float peakNits) {
@@ -294,12 +294,42 @@ public final class SaveManager {
         putFloat(entries, "HDRMaxNits", Math.round(peakNits));
         String[] pw = entries.get("HDRPaperWhite");
         try {
-            if (pw != null && Float.parseFloat(pw[2]) > peakNits / 2f) {
-                putFloat(entries, "HDRPaperWhite", Math.round(peakNits / 4f));
+            if (pw != null && Float.parseFloat(pw[2]) > peakNits) {
+                putFloat(entries, "HDRPaperWhite", Math.round(peakNits));
             }
         } catch (NumberFormatException ignored) {}
         writeEntries(f, entries);
         return true;
+    }
+
+    /** Reference (diffuse) white of PQ content in nits: Android maps it to SDR white. */
+    private static final float HDR_REFERENCE_WHITE = 203f;
+
+    private static File hdrRatioFile(Context ctx) {
+        return new File(Launcher.userDir(ctx), "hdr_measured.txt");
+    }
+
+    /** The game runs in its own process, so the measurement is passed in a file, not in prefs. */
+    static void saveHdrRatio(Context ctx, float ratio, int brightness) {
+        try (FileOutputStream out = new FileOutputStream(hdrRatioFile(ctx))) {
+            out.write(String.format(java.util.Locale.US, "%.3f %d\n", ratio, brightness)
+                    .getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    /** {ratio, brightness 0..255} last measured while the game ran, or null. */
+    static float[] measuredHdrRatio(Context ctx) {
+        try (java.util.Scanner sc = new java.util.Scanner(hdrRatioFile(ctx), "UTF-8")) {
+            String[] p = sc.nextLine().trim().split(" ");
+            return new float[] { Float.parseFloat(p[0]), Float.parseFloat(p[1]) };
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Estimated brightest PQ level that is still distinguishable, limited to the panel's peak. */
+    static float usableHdrPeak(float ratio, float panelPeak) {
+        return Math.min(panelPeak, HDR_REFERENCE_WHITE * Math.max(1f, ratio));
     }
 
     /** Current HDRMaxNits from graphicSettings.lsx, or -1. */

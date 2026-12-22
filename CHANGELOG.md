@@ -2,6 +2,15 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.11] - 2026-12-22
+
+### Fixed
+- **The HDR peak button no longer writes the panel's 782 nits.** On the Odin 3 the measured HDR/SDR ratio depends on screen brightness: about 1.01 at 246/255, 1.12 at 176, 1.28 at 120, 1.76 at 102, 6.5 at 49 and 7.5 at 22. At high brightness there is almost no HDR headroom, so 782 would clip highlights. The game now saves the ratio once it is stable for 6 s, and the launcher suggests 203 nits (PQ reference white) x ratio, limited to the panel peak. That formula is an estimate, not a light measurement.
+- Paper white is lowered only when it exceeds the new peak.
+
+### Added
+- The HDR card shows the measured headroom and warns when it is below 2x.
+
 ## [0.3.10] - 2026-12-22
 
 ### Fixed
