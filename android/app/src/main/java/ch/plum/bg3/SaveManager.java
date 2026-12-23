@@ -306,6 +306,26 @@ public final class SaveManager {
         return new File(Launcher.userDir(ctx), "hdr_measured.txt");
     }
 
+    /**
+     * Whether the game last ran with HDR on, which decides how its frames are shown. Before the
+     * first recorded run, having used the HDR test counts as a yes.
+     */
+    static boolean gameUsedHdr(Context ctx) {
+        File f = new File(Launcher.userDir(ctx), "hdr_output.txt");
+        if (!f.isFile()) return new File(Launcher.userDir(ctx), "hdr_test.txt").isFile();
+        try (FileInputStream in = new FileInputStream(f)) {
+            return in.read() == '1';
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static void saveGameUsedHdr(Context ctx, boolean hdr) {
+        try (FileOutputStream out = new FileOutputStream(new File(Launcher.userDir(ctx), "hdr_output.txt"))) {
+            out.write(hdr ? '1' : '0');
+        } catch (Exception ignored) {}
+    }
+
     /** The game runs in its own process, so the measurement is passed in a file, not in prefs. */
     static void saveHdrRatio(Context ctx, float ratio, int brightness) {
         try (FileOutputStream out = new FileOutputStream(hdrRatioFile(ctx))) {

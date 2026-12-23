@@ -4528,6 +4528,10 @@ static VkHdrMetadataEXT g_hdr_md_last;
 static int g_hdr_md_valid = 0;
 
 /* Sanitize Android swapchain parameters (compositeAlpha, preTransform, minImageCount). */
+/* 1 if the last swapchain is HDR, 0 if it is SDR, -1 before the first one. */
+static int g_vk_output_hdr = -1;
+int bg3_vk_output_hdr(void) { return __atomic_load_n(&g_vk_output_hdr, __ATOMIC_ACQUIRE); }
+
 static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
     PFN_vkCreateSwapchainKHR fn = (PFN_vkCreateSwapchainKHR)ctx;
     VkDevice dev = (VkDevice)(uintptr_t)SYSV_ARG0(c);
@@ -4607,6 +4611,8 @@ static int32_t vk_custom_CreateSwapchainKHR(SeCpu *c, void *ctx) {
                 vk_cs_name(ci.imageColorSpace), (int)ci.imageColorSpace,
                 vk_cs_is_hdr(ci.imageColorSpace) ? "HDR output" : "SDR output (HDR values above paper white clip)",
                 (int)r);
+    if (r == VK_SUCCESS)
+        __atomic_store_n(&g_vk_output_hdr, vk_cs_is_hdr(ci.imageColorSpace) ? 1 : 0, __ATOMIC_RELEASE);
     if (r == VK_SUCCESS && *out_sc && g_hdr_md_valid && g_hdr_md_fn && vk_cs_is_hdr(ci.imageColorSpace)) {
         g_hdr_md_fn(dev, 1, out_sc, &g_hdr_md_last);
         vk_hdr_note("metadata re-applied to new swapchain %p (maxLum=%.1f)",

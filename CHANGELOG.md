@@ -2,6 +2,13 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.14] - 2026-12-23
+
+### Changed (HDR)
+- **HDR frames are now shown through the normal window** (Android 14+, HDR data on "Auto"). The HDR test on the Odin 3 clipped at 200 nits in all three SurfaceView modes, even with 5x headroom, but reached 700-800 nits in the window. The game now renders into an `ImageReader`, and `HdrGameView` draws each frame into the window, converting PQ / BT.2020 to extended linear sRGB. This costs one extra full-screen GPU pass and may add about a frame of latency.
+- It is used when the game last ran with HDR on, so after switching HDR on in the game, restart it once. If a frame cannot be shown, the game falls back to the SurfaceView. "Game values" and "Off" keep the old path.
+- The HDR test starts in window mode, and only that mode stores `HDRMaxNits`.
+
 ## [0.3.13] - 2026-12-22
 
 ### Changed (HDR)

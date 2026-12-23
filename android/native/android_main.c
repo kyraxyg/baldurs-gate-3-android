@@ -732,6 +732,12 @@ JNIEXPORT void JNICALL Java_ch_plum_bg3_Bg3Activity_nativeSurfaceDestroyed(JNIEn
     pthread_mutex_unlock(&g_win_lock);
 }
 
+extern int bg3_vk_output_hdr(void);
+JNIEXPORT jint JNICALL Java_ch_plum_bg3_Bg3Activity_nativeHdrOutput(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return bg3_vk_output_hdr();
+}
+
 JNIEXPORT void JNICALL Java_ch_plum_bg3_Bg3Activity_nativeStop(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     pthread_mutex_lock(&g_win_lock);

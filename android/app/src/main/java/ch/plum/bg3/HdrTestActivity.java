@@ -41,10 +41,10 @@ import java.util.Locale;
  * patches (the same principle as BG3's calibration), drawn with the system's OpenGL driver. The
  * brightest box that is still visible is the usable HDR peak; tapping it stores it as HDRMaxNits.
  * The modes separate the ways an app can hand HDR to Android:
- *   PQ            HDR10 in a SurfaceView, as the game does
+ *   PQ            HDR10 in a SurfaceView, as the game did before 0.3.14
  *   PQ_HEADROOM   the same, with HDR headroom requested for that layer (API 35)
  *   SCRGB         extended-range linear in a SurfaceView, layer told its brightness range (API 34)
- *   WINDOW        extended-range bitmaps in the normal window (no SurfaceView)
+ *   WINDOW        extended-range bitmaps in the normal window, as the game does now
  */
 public class HdrTestActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "BG3PORT";
@@ -66,7 +66,7 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
     private SurfaceHolder holder;
     private int width, height;
     private enum Mode { PQ, PQ_HEADROOM, SCRGB, WINDOW }
-    private Mode mode = Mode.PQ;
+    private Mode mode = Mode.WINDOW; // how the game shows HDR since 0.3.14
     private SurfaceView surfaceView;
     private WindowView windowView;
     private float drawnRatio = 1f;
@@ -95,7 +95,6 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
         surfaceView.getHolder().addCallback(this);
         root.addView(surfaceView);
         windowView = new WindowView(this);
-        windowView.setVisibility(View.GONE);
         root.addView(windowView);
         labels = new FrameLayout(this);
         root.addView(labels);
@@ -213,9 +212,9 @@ public class HdrTestActivity extends Activity implements SurfaceHolder.Callback 
     }
 
     private void choose(int nits) {
-        // Only HDR10 PQ is what the game outputs; the other modes are comparisons.
-        boolean ok = pq() && SaveManager.applyHdrPeak(this, nits);
-        result = pq() ? getString(ok ? R.string.hdr_test_saved : R.string.hdr_peak_no_settings, String.valueOf(nits))
+        // Only the window path is what the game uses; the other modes are comparisons.
+        boolean ok = mode == Mode.WINDOW && SaveManager.applyHdrPeak(this, nits);
+        result = mode == Mode.WINDOW ? getString(ok ? R.string.hdr_test_saved : R.string.hdr_peak_no_settings, String.valueOf(nits))
                 : getString(R.string.hdr_test_noted, String.valueOf(nits));
         record("chosen=" + nits + " saved=" + ok);
         updateStatus();

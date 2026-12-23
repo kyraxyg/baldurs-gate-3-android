@@ -30,6 +30,8 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
     static native void nativeSurfaceChanged(Surface surface, int w, int h);
     static native void nativeSurfaceDestroyed();
     static native void nativeStop();
+    /** 1 = the game outputs HDR, 0 = SDR, -1 = no swapchain yet. */
+    static native int nativeHdrOutput();
     static native void nativeControllerButton(int button, boolean down);
     static native void nativeControllerAxis(int axis, int value16);
     static native void nativeMouseEvent(int x, int y, int button, boolean down, boolean isMotion);
@@ -165,7 +167,11 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
             svLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
-        root.addView(surfaceView, svLp);
+        if (hdrMeta == 0 && hdrMax > 0f && Build.VERSION.SDK_INT >= 34 && SaveManager.gameUsedHdr(this)) {
+            addHdrView(root, svLp);
+        } else {
+            root.addView(surfaceView, svLp);
+        }
 
         padView = new PadView(this);
         padView.setPadMode(padMode);
@@ -176,6 +182,22 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+    }
+
+    /** HDR output through the window; falls back to the SurfaceView if a frame cannot be shown. */
+    @android.annotation.TargetApi(34)
+    private void addHdrView(FrameLayout root, FrameLayout.LayoutParams lp) {
+        final HdrGameView[] view = new HdrGameView[1];
+        view[0] = new HdrGameView(this, maxW, maxH, new HdrGameView.Listener() {
+            @Override public void onGameSurface(Surface s) { gameSurface(s); }
+            @Override public void onGameSurfaceDestroyed() { nativeSurfaceDestroyed(); }
+            @Override public void onHdrViewFailed(Throwable t) {
+                root.removeView(view[0]);
+                root.addView(surfaceView, 0, lp);
+            }
+        });
+        view[0].setOnTouchListener((v, ev) -> handleTouchMouse(v, ev));
+        root.addView(view[0], 0, lp);
     }
 
     private static boolean hasPhysicalGamepad() {
@@ -255,13 +277,17 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
     public void surfaceCreated(SurfaceHolder holder) {
         holder.setFixedSize(maxW, maxH);
         applySurfaceFrameRate(holder.getSurface());
+        gameSurface(holder.getSurface());
+    }
+
+    private void gameSurface(Surface surface) {
         if (!started) {
             started = true;
             nativeStart(Launcher.gameDir(this).getAbsolutePath(),
                     Launcher.userDir(this).getAbsolutePath(),
-                    maxW, maxH, holder.getSurface());
+                    maxW, maxH, surface);
         } else {
-            nativeSurfaceChanged(holder.getSurface(), maxW, maxH);
+            nativeSurfaceChanged(surface, maxW, maxH);
         }
     }
 
@@ -393,11 +419,17 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
     private final Runnable hdrMonitor = new Runnable() {
         @Override public void run() {
             measureHeadroom();
+            int hdr = started ? nativeHdrOutput() : -1;
+            if (hdr >= 0 && hdr != savedHdrOutput) {
+                savedHdrOutput = hdr;
+                SaveManager.saveGameUsedHdr(Bg3Activity.this, hdr == 1);
+            }
             if (DebugBundle.isEnabled(Bg3Activity.this)) logHdrState();
             hdrHandler.postDelayed(this, 500);
         }
     };
 
+    private int savedHdrOutput = -1;
     private float ratioCandidate = -1f;
     private int ratioSamples = 0;
 

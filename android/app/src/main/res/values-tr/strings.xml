@@ -92,7 +92,7 @@
     <string name="card_color_fix_hint">Yalnızca tüm görüntü mavi görünüyorsa açın (bazı Turnip / Android 13 cihazlar).</string>
     <string name="swap_rb_label">Mavi ton düzeltmesi (R↔B)</string>
     <string name="card_hdr">HDR parlaklık verisi</string>
-    <string name="card_hdr_hint">Yalnızca oyunda HDR açıkken etkilidir. Otomatik: oyunun parlaklık değerlerini düzeltir, böylece HDR kalibrasyonu ve parlak alanlar doğru çalışır; kalibrasyon ekranı parlak test alanını yalnızca amblemin çevresinde gösterir. Kapalı: parlaklık aralığını Android kendisi belirler.</string>
+    <string name="card_hdr_hint">Yalnızca oyunda HDR açıkken etkilidir. Otomatik: oyunun parlaklık değerlerini düzeltir, böylece HDR kalibrasyonu ve parlak alanlar doğru çalışır; kalibrasyon ekranı parlak test alanını yalnızca amblemin çevresinde gösterir. Oyunda HDR\'ı yeni açtıysanız oyunu bir kez yeniden başlatın. Kapalı: parlaklık aralığını Android kendisi belirler.</string>
     <string name="hdr_auto">Otomatik</string>
     <string name="hdr_game">Oyunun değerleri</string>
     <string name="hdr_off">Kapalı</string>
