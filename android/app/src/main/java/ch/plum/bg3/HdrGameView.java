@@ -1,6 +1,5 @@
 package ch.plum.bg3;
 
-import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -9,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorSpace;
 import android.graphics.Paint;
-import android.graphics.PixelFormat;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.hardware.HardwareBuffer;
@@ -115,7 +113,7 @@ final class HdrGameView extends View {
     private Frame pending;                 // guarded by lock
     private boolean draining;              // guarded by lock
     private boolean failed;                // UI thread
-    private long frames, statStart;
+    private long frames, statStart, drawn;
 
     HdrGameView(Context ctx, int gameW, int gameH, Listener listener) {
         super(ctx);
@@ -136,17 +134,30 @@ final class HdrGameView extends View {
         super.onDetachedFromWindow();
     }
 
-    @SuppressLint("WrongConstant") // lint does not know that ImageReader takes RGBA_1010102
     private void open() {
         if (reader != null || failed) return;
+        try {
+            openReader();
+        } catch (RuntimeException e) {
+            if (reader == null) thread.quitSafely();
+            post(() -> fail(e)); // the view tree must not change during this callback
+        }
+    }
+
+    private void openReader() {
         draining = false;
         thread = new HandlerThread("hdr-frames");
         thread.start();
         handler = new Handler(thread.getLooper());
-        reader = ImageReader.newInstance(gameW, gameH, PixelFormat.RGBA_1010102, MAX_IMAGES,
-                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+        // newInstance() rejects this format ("Invalid format specified 43"); the builder takes it.
+        reader = new ImageReader.Builder(gameW, gameH)
+                .setDefaultHardwareBufferFormat(HardwareBuffer.RGBA_1010102)
+                .setMaxImages(MAX_IMAGES)
+                .setUsage(HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+                .build();
         final ImageReader r = reader;
         r.setOnImageAvailableListener(x -> acquire(r), handler);
+        SaveManager.hdrWindowTrial(getContext(), true);
         Log.i(TAG, "[HDR] window output: " + gameW + "x" + gameH);
         listener.onGameSurface(r.getSurface());
     }
@@ -171,6 +182,7 @@ final class HdrGameView extends View {
         current = null;
         reader = null;
         r.close();
+        SaveManager.hdrWindowTrial(getContext(), false);
         invalidate(); // drop the recorded reference to the closed frame
     }
 
@@ -222,6 +234,15 @@ final class HdrGameView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        try {
+            drawFrame(canvas);
+        } catch (RuntimeException e) {
+            canvas.drawColor(Color.BLACK);
+            post(() -> fail(e));
+        }
+    }
+
+    private void drawFrame(Canvas canvas) {
         Frame next;
         synchronized (lock) {
             next = pending;
@@ -252,6 +273,7 @@ final class HdrGameView extends View {
     /** One line a minute, enough to compare the frame rate with the SurfaceView path. */
     private void stats() {
         long now = android.os.SystemClock.uptimeMillis();
+        if (++drawn == 120) SaveManager.hdrWindowTrial(getContext(), false); // it works
         if (frames++ == 0) {
             statStart = now;
             Log.i(TAG, "[HDR] window output: first frame, hdr=" + Bg3Activity.nativeHdrOutput());

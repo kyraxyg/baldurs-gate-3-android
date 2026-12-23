@@ -2,6 +2,15 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.15] - 2026-12-23
+
+### Fixed
+- **0.3.14 closed as soon as Play was pressed** when HDR window output was used: `ImageReader.newInstance()` rejects the 10-bit format (`UnsupportedOperationException`). It is now created with `ImageReader.Builder`, which accepts it.
+- Errors while starting or drawing HDR window output switch to the SurfaceView instead of closing the game. If the process dies before 120 frames were shown, the next start uses the SurfaceView.
+
+### Added
+- Java crashes of the game process are written to `crash_java.log` in the user folder.
+
 ## [0.3.14] - 2026-12-23
 
 ### Changed (HDR)

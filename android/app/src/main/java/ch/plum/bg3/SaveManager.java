@@ -320,6 +320,36 @@ public final class SaveManager {
         }
     }
 
+    private static File hdrTrialFile(Context ctx) {
+        return new File(Launcher.userDir(ctx), "hdr_window_try.txt");
+    }
+
+    /** Marks the start of HDR window output; cleared once frames are shown or it ends normally. */
+    static void hdrWindowTrial(Context ctx, boolean running) {
+        File f = hdrTrialFile(ctx);
+        if (!running) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            return;
+        }
+        try (FileOutputStream out = new FileOutputStream(f)) {
+            out.write(BuildConfig.VERSION_NAME.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    /** True if this app version crashed while starting HDR window output. */
+    static boolean hdrWindowCrashed(Context ctx) {
+        File f = hdrTrialFile(ctx);
+        if (!f.isFile()) return false;
+        byte[] b = new byte[32];
+        try (FileInputStream in = new FileInputStream(f)) {
+            int n = in.read(b);
+            return n > 0 && new String(b, 0, n, StandardCharsets.UTF_8).equals(BuildConfig.VERSION_NAME);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static void saveGameUsedHdr(Context ctx, boolean hdr) {
         try (FileOutputStream out = new FileOutputStream(new File(Launcher.userDir(ctx), "hdr_output.txt"))) {
             out.write(hdr ? '1' : '0');

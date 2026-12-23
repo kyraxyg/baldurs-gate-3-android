@@ -48,6 +48,7 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        writeJavaCrashes(getApplicationContext());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -167,11 +168,21 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
             svLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
-        if (hdrMeta == 0 && hdrMax > 0f && Build.VERSION.SDK_INT >= 34 && SaveManager.gameUsedHdr(this)) {
-            addHdrView(root, svLp);
-        } else {
-            root.addView(surfaceView, svLp);
+        boolean hdrView = hdrMeta == 0 && hdrMax > 0f && Build.VERSION.SDK_INT >= 34
+                && SaveManager.gameUsedHdr(this);
+        if (hdrView && SaveManager.hdrWindowCrashed(this)) {
+            android.util.Log.w("BG3PORT", "[HDR] window output crashed last time, using the SurfaceView");
+            hdrView = false;
         }
+        if (hdrView) {
+            try {
+                addHdrView(root, svLp);
+            } catch (RuntimeException e) {
+                android.util.Log.w("BG3PORT", "[HDR] window output unavailable: " + e);
+                hdrView = false;
+            }
+        }
+        if (!hdrView) root.addView(surfaceView, svLp);
 
         padView = new PadView(this);
         padView.setPadMode(padMode);
@@ -182,6 +193,19 @@ public class Bg3Activity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+    }
+
+    /** Keeps the stack trace of a Java crash in the user folder, which the debug package includes. */
+    private static void writeJavaCrashes(android.content.Context ctx) {
+        final Thread.UncaughtExceptionHandler next = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try (java.io.PrintWriter w = new java.io.PrintWriter(
+                    new File(Launcher.userDir(ctx), "crash_java.log"), "UTF-8")) {
+                w.println(new java.util.Date() + " thread " + t.getName());
+                e.printStackTrace(w);
+            } catch (Exception ignored) { }
+            if (next != null) next.uncaughtException(t, e);
+        });
     }
 
     /** HDR output through the window; falls back to the SurfaceView if a frame cannot be shown. */
