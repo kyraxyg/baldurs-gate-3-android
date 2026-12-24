@@ -2,6 +2,11 @@
 
 All notable changes to **Baldur's Gate 3 for Android (Clean-Room Lazy JIT & Self-Build AOT)** will be documented in this file.
 
+## [0.3.16] - 2026-12-24
+
+### Fixed
+- HDR window output stopped after about half a minute and fell back to the SurfaceView ("maxImages (4) has already been acquired"), so the calibration screen was still shown through the clipping layer. A frame could be requested before the oldest one was released.
+
 ## [0.3.15] - 2026-12-23
 
 ### Fixed

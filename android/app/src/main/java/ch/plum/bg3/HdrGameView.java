@@ -243,15 +243,19 @@ final class HdrGameView extends View {
     }
 
     private void drawFrame(Canvas canvas) {
-        Frame next;
+        boolean fresh;
         synchronized (lock) {
-            next = pending;
-            pending = null;
+            fresh = pending != null;
+            if (fresh) {
+                if (current != null) retired.add(current);
+                current = pending;
+                // Release before clearing "pending": the frame thread may take the next image as
+                // soon as it is clear, and would otherwise exceed MAX_IMAGES.
+                while (retired.size() > RETIRE) retired.poll().close();
+                pending = null;
+            }
         }
-        if (next != null) {
-            if (current != null) retired.add(current);
-            current = next;
-            while (retired.size() > RETIRE) retired.poll().close();
+        if (fresh) {
             stats();
             final ImageReader r = reader;
             if (r != null) handler.post(() -> acquire(r));
